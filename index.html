@@ -86,6 +86,7 @@ select,input[type=text],input[type=url]{width:100%;min-height:48px;border:1.5px 
 .rank.A{border-color:var(--pen);color:var(--pen)}
 .tag{font-size:12px;padding:2px 8px;border-radius:4px;background:var(--pen-soft);color:var(--pen);font-weight:700;white-space:nowrap}
 .tag.essay{background:var(--red-soft);color:var(--red)}
+.tag.key{background:var(--red);color:var(--card)}
 h2.topic{font-family:var(--f-text);font-weight:700;font-size:var(--fs-l);line-height:1.5;margin:4px 0 16px;text-wrap:balance}
 .sheet{background:var(--card);border:1px solid var(--rule);border-radius:var(--r);padding:20px 18px}
 .theory{font-family:var(--f-text);font-size:var(--fs-l);line-height:2.15;white-space:pre-wrap;word-break:break-all}
@@ -97,6 +98,34 @@ h2.topic{font-family:var(--f-text);font-weight:700;font-size:var(--fs-l);line-he
 .blank.open .bt{visibility:visible;color:var(--red);font-weight:700}
 .blank.open .bn{color:var(--red)}
 
+.blank .prev{font-family:var(--f-ui);font-size:12px;color:var(--muted);margin-left:4px;font-weight:400}
+.blank.miss .bn::before,.bw.miss .bn::before{content:"●";color:var(--red);margin-right:2px}
+.fprompt{font-weight:700;font-size:var(--fs-m);line-height:1.7;margin-bottom:12px}
+/* 書き込み式の空欄 */
+.bw{white-space:nowrap}
+.bw .bn{font-family:var(--f-ui);font-size:13px;font-weight:700;color:var(--pen);margin:0 2px}
+.bin{display:inline-block;max-width:calc(100% - 2em);min-height:36px;padding:2px 6px;margin:0 2px;border:0;border-bottom:2px solid var(--pen);border-radius:3px;background:var(--pen-soft);
+  font-family:var(--f-text);font-size:inherit;line-height:1.4;color:var(--pen);vertical-align:baseline}
+.bres{border-radius:3px;padding:2px 4px;margin:0 2px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.bres .bn{font-family:var(--f-ui);font-size:13px;font-weight:700;margin-right:2px}
+.bres.ok{background:var(--ok-soft);color:var(--ok);font-weight:700}
+.bres.ng{background:var(--red-soft)}
+.bres.ng .bn{color:var(--red)}
+.bres .you{color:var(--pen);text-decoration:line-through;text-decoration-color:var(--red)}
+.bres .you mark{background:none;color:var(--red);font-weight:700}
+.bres .arrow{color:var(--muted);margin:0 4px;font-family:var(--f-ui);font-size:14px}
+.bres .cor{color:var(--red);font-weight:700}
+.bres .cor mark{background:var(--red);color:var(--card);border-radius:2px;padding:0 1px}
+.judge{display:flex;align-items:baseline;gap:8px;white-space:nowrap;margin-top:12px;font-size:var(--fs-s);color:var(--muted)}
+.judge b{font-size:var(--fs-xl);font-variant-numeric:tabular-nums}
+.judge.ok b{color:var(--ok)} .judge.ng b{color:var(--red)}
+.modesw{border:1.5px solid var(--rule);background:var(--card);border-radius:999px;padding:4px 12px;font-size:13px;min-height:36px;color:var(--pen)}
+/* 論述の語句照合 */
+.answer mark.miss{background:none;color:var(--red);font-weight:700;text-decoration:underline wavy var(--red);text-underline-offset:5px}
+.mine mark.extra{background:none;color:inherit;text-decoration:underline dotted var(--red);text-underline-offset:5px}
+.wdiff{font-family:var(--f-ui);font-size:12px;color:var(--muted);margin-top:8px;line-height:1.6}
+.wdiff b{color:var(--ink);font-variant-numeric:tabular-nums}
+.kw .auto{font-size:12px;color:var(--muted);border-top:1px solid var(--rule);padding:8px 0}
 .answer{margin-top:16px;border-left:4px solid var(--red);background:var(--red-soft);border-radius:0 var(--r) var(--r) 0;padding:14px 16px}
 .answer .lab{font-size:12px;letter-spacing:.1em;color:var(--red);font-weight:700;margin-bottom:6px}
 .answer p{margin:0;font-family:var(--f-text);font-size:var(--fs-l);line-height:2;white-space:pre-wrap;color:var(--ink)}
@@ -238,7 +267,7 @@ const ls = {
   get(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } },
   set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
 };
-const DEF = {types:['fill','essay'], ranks:['S','A','B'], status:'all', lecture:'', item:'', minitest:'', size:10};
+const DEF = {types:['fill','essay'], ranks:['S','A','B'], status:'all', lecture:'', item:'', minitest:'', size:10, mode:'tap', review:''};
 const S = {
   questions: ls.get('zr-questions', []),
   minitests: ls.get('zr-minitests', []),
@@ -248,6 +277,9 @@ const S = {
   exams: ls.get('zr-exams', []),
   logQ: ls.get('zr-logq', []),
   examQ: ls.get('zr-examq', []),
+  kwMiss: ls.get('zr-kwmiss', {}),   // 論述で前回抜けた採点キーワード（この端末だけ）
+  wrong: ls.get('zr-wrong', {}),     // 書き込み式で前回まちがえた答え（この端末だけ）
+  qs: [],                            // 問題＋自動で作るキーワード穴埋め
   conf: ls.get('zr-conf', {url:'', token:''}),
   lastSync: ls.get('zr-lastSync', ''),
   syncErr: '', syncing: false,
@@ -267,7 +299,7 @@ const pendingCount = () => S.dirty.length + S.examQ.length;
 
 /* ---------- helpers ---------- */
 const stOf = id => { const p = S.progress[id]; return !p ? 'new' : (p.status === 'ok' ? 'ok' : 'ng'); };
-const lecSort = l => { const q = S.questions.find(x => x.lecture === l); return q ? (q.lectureSort ?? 0) : 0; };
+const lecSort = l => { const q = S.qs.find(x => x.lecture === l); return q ? (q.lectureSort ?? 0) : 0; };
 function matches(q, f, ignoreStatus){
   if (!f.types.includes(q.type)) return false;
   if (q.rank && !f.ranks.includes(q.rank)) return false;
@@ -275,7 +307,11 @@ function matches(q, f, ignoreStatus){
   if (f.item && q.item !== f.item) return false;
   if (f.minitest){
     const m = S.minitests.find(x => x.id === f.minitest);
-    if (!m || !m.questionIds.includes(q.id)) return false;
+    if (!m || !(m.questionIds.includes(q.id) || q.testId === m.id)) return false;
+  }
+  if (f.review){
+    if (f.review === 'all'){ if (!isKey(q)) return false; }
+    else { const m = S.minitests.find(x => x.id === f.review); if (!m || !(m.questionIds.includes(q.id) || (q.src && m.questionIds.includes(q.src)))) return false; }
   }
   if (!ignoreStatus && f.status !== 'all' && stOf(q.id) !== f.status) return false;
   return true;
@@ -299,6 +335,117 @@ function fmtTime(iso){
   const hm = d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0');
   return d.toDateString() === now.toDateString() ? hm : (d.getMonth() + 1) + '/' + d.getDate() + ' ' + hm;
 }
+
+/* ---------- 文字の照合 ---------- */
+/* 書き込み式の判定：全角半角とスペースだけ無視し、あとは一字一句 */
+const norm = s => String(s ?? '').normalize('NFKC').replace(/\s+/g, '');
+/* 1文字ずつの差分。a（自分）にしかない文字と b（正解）にしかない文字に印を付ける */
+function lcsFlags(A, B){
+  const n = A.length, m = B.length;
+  const L = Array.from({length: n + 1}, () => new Array(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--)
+    L[i][j] = A[i] === B[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const ka = new Array(n).fill(false), kb = new Array(m).fill(false);
+  for (let i = 0, j = 0; i < n && j < m;){
+    if (A[i] === B[j]){ ka[i] = kb[j] = true; i++; j++; }
+    else if (L[i + 1][j] >= L[i][j + 1]) i++; else j++;
+  }
+  return {ka, kb};
+}
+const paintChars = (arr, keep, cls) => arr.map((c, i) => keep[i] ? esc(c) : `<mark${cls ? ` class="${cls}"` : ''}>${esc(c)}</mark>`).join('').replace(/<\/mark><mark[^>]*>/g, '');
+function diffChars(a, b){
+  const A = Array.from(a), B = Array.from(b), f = lcsFlags(A, B);
+  return {a: paintChars(A, f.ka), b: paintChars(B, f.kb)};
+}
+/* 重点用：ひらがなも含めて1字単位で比べる（空白と改行は比べないが、表示では残す） */
+function strictDiff(draft, answer){
+  const sp = /\s/;
+  const A = Array.from(String(draft)), B = Array.from(String(answer));
+  const ia = A.map((c, i) => i).filter(i => !sp.test(A[i])), ib = B.map((c, i) => i).filter(i => !sp.test(B[i]));
+  const nA = ia.map(i => A[i].normalize('NFKC')), nB = ib.map(i => B[i].normalize('NFKC'));
+  const f = lcsFlags(nA, nB);
+  const ka = A.map(() => true), kb = B.map(() => true);
+  ia.forEach((i, k) => ka[i] = f.ka[k]); ib.forEach((i, k) => kb[i] = f.kb[k]);
+  const hit = f.kb.filter(Boolean).length;
+  return {a: paintChars(A, ka, 'extra'), b: paintChars(B, kb, 'miss'), hit, total: nB.length};
+}
+/* 論述の語句：漢字・カタカナ・英数字のかたまり（2文字以上）。ひらがな＝てにをはは見ない */
+const WORD_RE = /[\p{Script=Han}\p{Script=Katakana}ー々〆ヶ・A-Za-z0-9０-９Ａ-Ｚａ-ｚ]+/gu;
+const wordKey = w => w.normalize('NFKC').replace(/^・+|・+$/g, '');
+function wordsOf(text){
+  const out = new Set();
+  for (const m of String(text ?? '').matchAll(WORD_RE)){ const k = wordKey(m[0]); if (Array.from(k).length >= 2) out.add(k); }
+  return out;
+}
+/* text の語句のうち、other に出てこないものに印を付ける。cls は付ける印の種類 */
+function markWords(text, other, cls){
+  const hay = norm(other); let html = '', last = 0, total = 0, hit = 0; const seen = new Set();
+  for (const m of String(text).matchAll(WORD_RE)){
+    const k = wordKey(m[0]);
+    html += esc(text.slice(last, m.index)); last = m.index + m[0].length;
+    if (Array.from(k).length < 2){ html += esc(m[0]); continue; }
+    const ok = hay.includes(norm(k));
+    if (!seen.has(k)){ seen.add(k); total++; if (ok) hit++; }
+    html += ok ? esc(m[0]) : `<mark class="${cls}">${esc(m[0])}</mark>`;
+  }
+  return {html: html + esc(text.slice(last)), total, hit};
+}
+/* 採点キーワードの（ ）内の注意書きを外す */
+/* 先頭の「①」「⑴」「イ」などの記号も外す */
+const kwCore = t => String(t).replace(/[（(][^）)]*[）)]/g, '').trim()
+  .replace(/^[①-⑳⑴-⒇Ⓐ-Ⓩ]+\s*/, '').replace(/^[ア-ン](?=[^ァ-ンー])/, '').trim();
+/* 自分の答案に、そのキーワードの語句が全部入っているか */
+function kwInDraft(text, draft){
+  const ws = [...wordsOf(kwCore(text))];
+  if (!ws.length) return false;
+  const hay = norm(draft);
+  return ws.every(w => hay.includes(norm(w)));
+}
+
+/* ---------- キーワード穴埋め（論述の採点キーワードから自動で作る） ---------- */
+function kwFillText(answer, kws){
+  const src = String(answer).replace(/「/g, '『').replace(/」/g, '』');
+  const words = [...new Set(kws.filter(k => !k.note).map(k => kwCore(k.text)).filter(Boolean))].sort((a, b) => b.length - a.length);
+  const taken = [];
+  words.forEach(w => {
+    let from = 0, at;
+    while ((at = src.indexOf(w, from)) >= 0){
+      if (!taken.some(([s, e]) => at < e && s < at + w.length)){ taken.push([at, at + w.length]); return; }
+      from = at + 1;
+    }
+  });
+  if (!taken.length) return '';
+  taken.sort((a, b) => a[0] - b[0]);
+  let out = '', last = 0;
+  taken.forEach(([s, e]) => { out += src.slice(last, s) + '「' + src.slice(s, e) + '」'; last = e; });
+  return out + src.slice(last);
+}
+function derivedCards(){
+  const out = [];
+  S.questions.filter(q => q.type === 'essay' && q.keywords.length).forEach(q => {
+    const text = kwFillText(q.answer, kwRows(q.keywords, 0));
+    if (text) out.push(Object.assign({}, q, {id: q.id + '~kw', type: 'fill', topic: q.topic + '（キーワード）', order: q.order + 0.5, text, keywords: [], src: q.id}));
+  });
+  S.minitests.forEach(m => {
+    S.parts.filter(p => p.testId === m.id && p.kind === '論述' && p.keywords.length).forEach(p => {
+      const text = kwFillText(p.answer, kwRows(p.keywords, p.points));
+      if (!text) return;
+      out.push({id: 'kw-' + m.id + '-' + p.order, type: 'fill', lecture: 'テストのキーワード', lectureSort: 99999,
+        item: (m.date || '').slice(5).replace('-', '/') || '－', itemName: m.name, section: '', topic: p.label + '（キーワード）',
+        rank: '', order: 0, text, prompt: p.prompt, answer: p.answer, keywords: [], testId: m.id, src: 'ex:' + m.id + ':' + p.order});
+    });
+  });
+  return out;
+}
+/* その回の論点（登録した問題＋その回のキーワード穴埋め） */
+const testCards = m => m.questionIds.map(id => S.qs.find(q => q.id === id)).filter(Boolean).concat(S.qs.filter(q => q.testId === m.id));
+/* 振り返り問題（ミニテストシートの rv- の行）に入っている問題が「重点」 */
+const isReview = m => /^rv-/.test(m.id);
+function rebuild(){
+  S.qs = S.questions.concat(derivedCards());
+  S.key = new Set(); S.minitests.filter(isReview).forEach(m => m.questionIds.forEach(id => S.key.add(id)));
+}
+const isKey = q => S.key.has(q.id) || (q.src && S.key.has(q.src));
 
 /* ---------- normalize data from the sheet ---------- */
 function parseKw(s){
@@ -376,6 +523,7 @@ async function sync(manual){
     S.questions = (data.questions || []).map(normQ).filter(q => q.id).sort((a, b) => a.order - b.order);
     S.minitests = (data.minitests || []).map(normM).filter(m => m.id);
     S.parts = (data.parts || []).map(normP).filter(p => p.testId).sort((a, b) => a.order - b.order);
+    rebuild();
     const sentLogKeys = new Set(sentLog.map(l => l.key)), sentExamKeys = new Set(sentExam.map(x => x.key));
     S.logQ = S.logQ.filter(l => !sentLogKeys.has(l.key));
     S.examQ = S.examQ.filter(x => !sentExamKeys.has(x.key));
@@ -435,19 +583,21 @@ function notReady(){
   if (S.syncing) return `<div class="empty">問題を受け取っています…</div>`;
   return `<div class="empty"><b>問題がまだありません。</b><br>右上の同期ボタンを押してください。チャットで問題を追加してもらったあとも、同期すると届きます。</div>`;
 }
+const modeChips = () => [['tap','タップ式'],['write','書き込み式']].map(([v, l]) => chip('mode', v, l, S.f.mode === v)).join('');
 function chip(group, val, label, on){ return `<button class="chip" data-action="chip" data-group="${group}" data-val="${val}" aria-pressed="${on}">${label}</button>`; }
 
 function renderHome(){
   const nr = notReady(); if (nr){ $('#main').innerHTML = nr; return; }
   const f = S.f;
-  const base = S.questions.filter(q => matches(q, f, true));
+  const base = S.qs.filter(q => matches(q, f, true));
   const c = {all: base.length, ok:0, ng:0, new:0}; base.forEach(q => c[stOf(q.id)]++);
-  const pool = S.questions.filter(q => matches(q, f));
+  const pool = S.qs.filter(q => matches(q, f));
   const n = f.size === 0 ? pool.length : Math.min(f.size, pool.length);
-  const lectures = [...new Set(S.questions.map(q => q.lecture))].sort((a, b) => lecSort(a) - lecSort(b));
+  const lectures = [...new Set(S.qs.map(q => q.lecture))].sort((a, b) => lecSort(a) - lecSort(b));
   const items = []; const seen = new Set();
-  S.questions.filter(q => !f.lecture || q.lecture === f.lecture).forEach(q => { if (!seen.has(q.item)){ seen.add(q.item); items.push(q); } });
-  const tests = [...S.minitests].sort((a, b) => b.date.localeCompare(a.date));
+  S.qs.filter(q => !f.lecture || q.lecture === f.lecture).forEach(q => { if (!seen.has(q.item)){ seen.add(q.item); items.push(q); } });
+  const tests = S.minitests.filter(m => !isReview(m)).sort((a, b) => b.date.localeCompare(a.date));
+  const reviews = S.minitests.filter(isReview);
   $('#main').innerHTML = `
     <div class="stats" aria-label="絞り込み中の問題">
       <div class="stat"><b>${c.all}</b><span>問題</span></div>
@@ -461,23 +611,27 @@ function renderHome(){
       <select id="f-item" data-action="sel" data-key="item"><option value="">すべて</option>${items.map(q => `<option value="${esc(q.item)}" ${q.item === f.item ? 'selected' : ''}>${esc(q.item)} ${esc(q.itemName)}</option>`).join('')}</select></div>
     ${tests.length ? `<div class="field"><label for="f-minitest">ミニテストで出た問題</label>
       <select id="f-minitest" data-action="sel" data-key="minitest"><option value="">指定しない</option>${tests.map(m => `<option value="${esc(m.id)}" ${m.id === f.minitest ? 'selected' : ''}>${esc(m.name)}（${esc(m.date)}）</option>`).join('')}</select></div>` : ''}
+    ${reviews.length ? `<div class="field"><label for="f-review">重点（レジュメの振り返り問題）</label>
+      <select id="f-review" data-action="sel" data-key="review"><option value="">指定しない</option><option value="all" ${f.review === 'all' ? 'selected' : ''}>振り返り問題すべて</option>${reviews.map(m => `<option value="${esc(m.id)}" ${m.id === f.review ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></div>` : ''}
     <div class="field"><span class="lab">種類</span><div class="chips">
       ${['fill','essay'].map(t => chip('types', t, TYPE[t], f.types.includes(t))).join('')}</div></div>
     <div class="field"><span class="lab">ランク</span><div class="chips">
       ${['S','A','B'].map(r => chip('ranks', r, r + 'ランク', f.ranks.includes(r))).join('')}</div></div>
     <div class="field"><span class="lab">状態</span><div class="chips">
       ${[['all','すべて'],['ng','まだ'],['new','未学習'],['ok','覚えた']].map(([v, l]) => chip('status', v, l, f.status === v)).join('')}</div></div>
+    <div class="field"><span class="lab">穴埋めの解き方</span><div class="chips">
+      ${modeChips()}</div></div>
     <div class="field"><span class="lab">出題数</span><div class="chips">
       ${[[10,'10問'],[20,'20問'],[0,'全部']].map(([v, l]) => chip('size', v, l, f.size === v)).join('')}</div></div>
     <button class="primary" data-action="start" ${n ? '' : 'disabled'}>${n ? n + '問を始める' : '条件に合う問題がありません'}</button>
-    <p class="hint">「まだ」を付けた問題ほど出やすくなります。</p>`;
+    <p class="hint">「まだ」を付けた問題ほど出やすくなります。書き込み式は自動で採点し、1字でも違えば「まだ」になります。</p>`;
 }
 
 function renderList(){
   const nr = notReady(); if (nr){ $('#main').innerHTML = nr; return; }
   const lt = S.listType;
   const byLec = new Map();
-  S.questions.filter(q => lt === 'all' || q.type === lt).forEach(q => {
+  S.qs.filter(q => lt === 'all' || (lt === 'key' ? isKey(q) : q.type === lt)).forEach(q => {
     if (!byLec.has(q.lecture)) byLec.set(q.lecture, new Map());
     const m = byLec.get(q.lecture); const k = q.item + ' ' + q.itemName;
     if (!m.has(k)) m.set(k, []); m.get(k).push(q);
@@ -487,8 +641,9 @@ function renderList(){
   const done = qs => qs.filter(q => stOf(q.id) === 'ok').length;
   $('#main').innerHTML = `
     <div class="lfilter" role="group" aria-label="一覧に出す種類">
-      ${[['all','すべて'],['fill','穴埋め'],['essay','論述']].map(([v, l]) => `<button class="chip" data-action="ltype" data-val="${v}" aria-pressed="${lt === v}">${l}</button>`).join('')}
+      ${[['all','すべて'],['fill','穴埋め'],['essay','論述'],['key','重点']].map(([v, l]) => `<button class="chip" data-action="ltype" data-val="${v}" aria-pressed="${lt === v}">${l}</button>`).join('')}
     </div>
+    <div class="lfilter" role="group" aria-label="穴埋めの解き方">${modeChips()}</div>
     <nav class="toc" id="toc" aria-label="目次">
       <div class="lab"><span>目次</span><button data-action="foldall">${S.openItems.size ? 'すべて閉じる' : ''}</button></div>
       <dl>${lecs.map(l => `<dt>${esc(l)}</dt><dd>${[...byLec.get(l)].map(([k, qs]) =>
@@ -502,7 +657,7 @@ function renderList(){
         ${qs.map(q => `<button class="row" data-action="one" data-id="${esc(q.id)}">
           <i class="dot ${stOf(q.id)}" aria-label="${({ok:'覚えた',ng:'まだ',new:'未学習'})[stOf(q.id)]}"></i>
           <span class="t">${esc(q.section ? q.section + '｜' : '')}${esc(q.topic)}${(() => { const p = S.progress[q.id]; return p && p.seen ? `<span class="tally">○${Math.max(p.seen - (p.ngCount || 0), 0)}　×${p.ngCount || 0}</span>` : ''; })()}</span>
-          <span class="tag ${q.type === 'essay' ? 'essay' : ''}">${TYPE[q.type]}</span>
+          ${isKey(q) ? '<span class="tag key">重点</span>' : ''}<span class="tag ${q.type === 'essay' ? 'essay' : ''}">${TYPE[q.type]}</span>
           ${q.rank ? `<span class="rank ${q.rank}">${q.rank}</span>` : ''}
         </button>`).join('')}</details>`; }).join('')}
     </section>`).join('')}`;
@@ -517,18 +672,19 @@ function updateTop(){
 window.addEventListener('scroll', updateTop, {passive: true});
 
 function renderTests(){
-  if (!S.minitests.length){
+  const MT = S.minitests.filter(m => !isReview(m));
+  if (!MT.length){
     $('#main').innerHTML = `<div class="empty"><b>ミニテストの記録はまだありません。</b><br>受けたミニテストの回・日付・点数・出題された論点をチャットで伝えると、スプレッドシートに記録され、同期するとここに並びます。記録した回は「出題」画面からそのまま解き直せます。</div>`;
     return;
   }
-  const asc = [...S.minitests].sort((a, b) => a.date.localeCompare(b.date));
+  const asc = [...MT].sort((a, b) => a.date.localeCompare(b.date));
   const scored = asc.filter(m => m.max > 0 && m.score != null);
   $('#main').innerHTML = `
     ${scored.length ? `<div class="trend"><div class="lab">点数の推移</div>
       ${scored.map(m => { const p = Math.round(m.score / m.max * 100); return `<div class="tr"><span>${esc(m.name)}</span><span class="track"><i style="width:${Math.min(p, 100)}%"></i></span><span class="v">${p}%</span></div>`; }).join('')}
     </div>` : ''}
     ${[...asc].reverse().map(m => {
-      const ids = m.questionIds.filter(id => S.questions.some(q => q.id === id));
+      const ids = testCards(m).map(q => q.id);
       const hasParts = S.parts.some(p => p.testId === m.id);
       const tries = S.exams.filter(x => x.testId === m.id).sort((a, b) => b.at.localeCompare(a.at));
       return `<div class="test">
@@ -565,17 +721,64 @@ function renderSettings(){
 /* ---------- session ---------- */
 function startSession(cards){
   if (!cards.length) return;
-  S.session = {cards, i:0, revealed:false, open:new Set(), checked:new Set(), results:[]};
+  S.session = {cards, i:0, revealed:false, open:new Set(), checked:new Set(), results:[], inputs:{}, judged:null, auto:0};
   S.tab = 'session'; render(); window.scrollTo(0, 0);
 }
 function blanksOf(text){ return (String(text).match(/「[^」]*」/g) || []).length; }
-function fillHTML(text){
-  let n = 0;
-  return esc(text).replace(/「([^」]*)」/g, (_, w) => {
-    const i = n++;
-    const open = S.session.open.has(i) || S.session.revealed;
-    return `<button class="blank ${open ? 'open' : ''}" data-action="blank" data-i="${i}" aria-label="空欄${i + 1}${open ? '：' + w : '（タップで答え）'}"><span class="bn">${CIRC[i] || (i + 1)}</span><span class="bt">${w}</span></button>`;
+/* 「」の空欄ごとに fn(番号, 答え) を呼び、それ以外の文字はエスケープしてつなぐ */
+function mapBlanks(text, fn){
+  let html = '', last = 0, n = 0; const t = String(text);
+  for (const m of t.matchAll(/「([^」]*)」/g)){ html += esc(t.slice(last, m.index)) + fn(n++, m[1]); last = m.index + m[0].length; }
+  return html + esc(t.slice(last));
+}
+const answersOf = text => [...String(text).matchAll(/「([^」]*)」/g)].map(m => m[1]);
+/* キーワード穴埋めで、前回の論述で抜けたキーワード */
+const missedOf = q => new Set(q.src ? (S.kwMiss[q.src] || []).map(kwCore) : []);
+function fillHTML(q){
+  const s = S.session, prev = S.wrong[q.id] || {}, miss = missedOf(q);
+  return mapBlanks(q.text, (i, w) => {
+    const open = s.open.has(i) || s.revealed;
+    return `<button class="blank ${open ? 'open' : ''} ${miss.has(w) ? 'miss' : ''}" data-action="blank" data-i="${i}" aria-label="空欄${i + 1}${open ? '：' + esc(w) : '（タップで答え）'}"><span class="bn">${CIRC[i] || (i + 1)}</span><span class="bt">${esc(w)}</span>${open && prev[i] ? `<span class="prev">前回×${esc(prev[i])}</span>` : ''}</button>`;
   });
+}
+/* 書き込み式：答える前は入力欄、採点後は○×と差分 */
+function fillWriteHTML(q){
+  const s = S.session, miss = missedOf(q);
+  return mapBlanks(q.text, (i, w) => {
+    const bn = `<span class="bn">${CIRC[i] || (i + 1)}</span>`;
+    if (!s.judged){
+      const em = Math.min(Math.max(Array.from(w).length + 1.5, 3), 16);
+      return `<span class="bw ${miss.has(w) ? 'miss' : ''}">${bn}<input class="bin" data-bi="${i}" value="${esc(s.inputs[i] || '')}" style="width:${em}em" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next" aria-label="空欄${i + 1}"></span>`;
+    }
+    const you = s.inputs[i] || '';
+    if (s.judged[i]) return `<span class="bres ok">${bn}${esc(w)}</span>`;
+    const d = diffChars(you.replace(/\s+/g, ''), w);
+    return `<span class="bres ng">${bn}<span class="you">${you.trim() ? d.a : '（空欄）'}</span><span class="arrow">→</span><span class="cor">${d.b}</span></span>`;
+  });
+}
+function judgeFill(q){
+  const s = S.session, ans = answersOf(q.text);
+  s.judged = ans.map((w, i) => norm(s.inputs[i]) === norm(w));
+  const prev = S.wrong[q.id] || {};
+  ans.forEach((w, i) => { if (s.judged[i]) delete prev[i]; else if (norm(s.inputs[i])) prev[i] = String(s.inputs[i]).trim(); });
+  if (Object.keys(prev).length) S.wrong[q.id] = prev; else delete S.wrong[q.id];
+  ls.set('zr-wrong', S.wrong);
+}
+/* 自分の答案と模範解答を並べ、語句の違いに印を付ける（ひらがなは見ない） */
+function compareHTML(draft, answer, strict){
+  if (!String(draft).trim()) return `<div class="answer"><div class="lab">模範解答</div><p>${esc(answer)}</p></div>`;
+  if (strict){
+    const d = strictDiff(draft, answer);
+    return `<div class="mine"><div class="lab">自分の答案</div><p>${d.a}</p></div>
+    <div class="answer"><div class="lab">模範解答（テキストの文）</div><p>${d.b}</p>
+    <div class="wdiff">一致した文字 <b>${d.hit} / ${d.total}</b><br>
+    重点（振り返り問題）なので、ひらがなも含めて1字ずつ比べています。<br>赤の波線＝答案にない文字　点線＝テキストにない文字<br>てにをはの違いをどう扱うかは、ご自身で判断してください。</div></div>`;
+  }
+  const mine = markWords(draft, answer, 'extra'), model = markWords(answer, draft, 'miss');
+  return `<div class="mine"><div class="lab">自分の答案</div><p>${mine.html}</p></div>
+    <div class="answer"><div class="lab">模範解答</div><p>${model.html}</p>
+    <div class="wdiff">模範解答の語句のうち答案にあるもの <b>${model.hit} / ${model.total}</b><br>
+    赤の波線＝答案にない語句　点線＝模範解答にない語句（言い換え）<br>漢字・カタカナの語句だけを照合し、ひらがな（てにをは）は見ていません。</div></div>`;
 }
 function renderSession(){
   const s = S.session;
@@ -583,9 +786,16 @@ function renderSession(){
   const q = s.cards[s.i];
   const total = s.cards.length;
   let body = '';
+  const key = isKey(q);
+  const write = q.type === 'fill' && (S.f.mode === 'write' || key);
   if (q.type === 'fill'){
-    body = `<div class="sheet"><div class="theory">${fillHTML(q.text)}</div></div>
-      <p class="hint">空欄をタップすると答えが出ます。</p>`;
+    const nb = blanksOf(q.text), okN = s.judged ? s.judged.filter(Boolean).length : 0;
+    const missNote = missedOf(q).size ? '<p class="hint"><span style="color:var(--red)">●</span> は前回の論述で抜けたキーワードです。</p>' : '';
+    body = `${q.prompt ? `<div class="fprompt">${esc(q.prompt)}</div>` : ''}
+      <div class="sheet"><div class="theory">${write ? fillWriteHTML(q) : fillHTML(q)}</div>
+      ${write && s.judged ? `<div class="judge ${okN === nb ? 'ok' : 'ng'}"><span>正解</span><b>${okN}</b><span>/ ${nb}${okN === nb ? '　全問正解' : ''}</span></div>${okN === nb ? '' : '<p class="hint" style="margin-top:4px">1字でも違えば×です（全角・半角とスペースの違いは見ません）。</p>'}` : ''}</div>
+      ${missNote}
+      <p class="hint">${key && !s.judged ? '重点（振り返り問題）なので書き込み式で出題します。' : ''}${write ? (s.judged ? '' : '空欄に答えを書いて「採点する」を押します。改行キーで次の空欄へ進みます。') : '空欄をタップすると答えが出ます。'}</p>`;
   } else if (q.type === 'qa'){
     body = `<div class="sheet"><div class="prompt">${esc(q.prompt)}</div>
       ${s.revealed ? `<div class="answer"><div class="lab">答え</div><p>${esc(q.answer)}</p></div>` : ''}</div>
@@ -597,9 +807,9 @@ function renderSession(){
     const nCheck = rows.filter(k => !k.note).length;
     body = `<div class="sheet"><div class="prompt">${esc(q.prompt)}</div>
       ${s.revealed ? `
-        ${draft.trim() ? `<div class="mine"><div class="lab">自分の答案</div><p>${esc(draft)}</p></div>` : ''}
-        <div class="answer"><div class="lab">模範解答</div><p>${esc(q.answer)}</p></div>
+        ${compareHTML(draft, q.answer, key)}
         <div class="kw"><div class="lab"><span>採点キーワード</span>${nCheck ? `<span>${rows.filter(k => !k.note && s.checked.has(k.i)).length} / ${nCheck}${pts ? `　${got} / ${pts}点` : ''}</span>` : ''}</div>
+          ${s.auto ? `<div class="auto">答案に語句が入っているキーワードに自動でチェックを付けました。意味が違っていたら外してください。</div>` : ''}
           ${rows.length ? kwHTML(rows, s.checked, i => `id="kw-${i}" data-action="kw" data-i="${i}"`)
             : `<div class="none">採点キーワードはまだ登録されていません。ミニテストの分析後に追加します。今は模範解答と見比べて採点してください。</div>`}
         </div>` : `
@@ -607,15 +817,20 @@ function renderSession(){
     </div>`;
   }
   $('#main').innerHTML = `
-    <div class="ptop"><span class="count">${s.i + 1} / ${total}</span><button class="ghost" data-action="quit">終了</button></div>
+    <div class="ptop"><span class="count">${s.i + 1} / ${total}</span>${q.type === 'fill' && !key && !s.judged && !s.revealed && !s.open.size ? `<button class="modesw" data-action="modesw">${write ? 'タップ式にする' : '書き込み式にする'}</button>` : ''}<button class="ghost" data-action="quit">終了</button></div>
     <div class="bar"><i style="width:${s.i / total * 100}%"></i></div>
-    <div class="meta"><span class="tag ${q.type === 'essay' ? 'essay' : ''}">${TYPE[q.type]}</span>${q.rank ? `<span class="rank ${q.rank}">${q.rank}</span>` : ''}<span>${esc(q.lecture)}</span><span>${esc(q.item)} ${esc(q.itemName)}</span></div>
+    <div class="meta">${key ? '<span class="tag key">重点</span>' : ''}<span class="tag ${q.type === 'essay' ? 'essay' : ''}">${TYPE[q.type]}</span>${q.rank ? `<span class="rank ${q.rank}">${q.rank}</span>` : ''}<span>${esc(q.lecture)}</span><span>${esc(q.item)} ${esc(q.itemName)}</span></div>
     <h2 class="topic">${esc(q.section ? q.section + '｜' : '')}${esc(q.topic)}</h2>
     ${body}`;
   const allOpen = q.type === 'fill' && s.open.size >= blanksOf(q.text);
   const showRate = s.revealed || allOpen;
   const revealLabel = q.type === 'fill' ? '全部の答えを表示' : q.type === 'qa' ? '答えを見る' : '答え合わせ';
-  $('#dockIn').innerHTML = showRate
+  const allOk = s.judged && s.judged.every(Boolean);
+  $('#dockIn').innerHTML = write
+    ? (s.judged
+      ? `<button class="${allOk ? 'b-ok' : 'b-ng'}" data-action="rate" data-ok="${allOk ? 1 : 0}">${allOk ? '覚えた で次へ' : 'まだ で次へ'}</button>`
+      : `<button class="b-reveal" data-action="judge">採点する</button>`)
+    : showRate
     ? `<button class="b-ng" data-action="rate" data-ok="0">まだ</button><button class="b-ok" data-action="rate" data-ok="1">覚えた</button>`
     : `<button class="b-reveal" data-action="reveal">${revealLabel}</button>`;
   $('#dock').hidden = false;
@@ -662,7 +877,7 @@ function renderExam(){
   const sc = examScore();
   $('#main').innerHTML = `
     <div class="ptop"><span class="count">本番形式　満点${sc.max}点</span><button class="ghost" data-action="examquit">終了</button></div>
-    <h2 class="topic">${esc(m.name)} ミニテスト</h2>
+    <h2 class="topic">${esc(m.name)}${/テスト/.test(m.name) ? '' : ' ミニテスト'}</h2>
     ${x.revealed ? `<div class="escore"><span>自己採点</span><b>${sc.score}</b><small> / ${sc.max}点</small>${m.score != null ? `<em>本番 ${esc(m.score)}点</em>` : ''}</div>` : '<p class="hint">紙のミニテストと同じ順に並んでいます。書き終えたら下の「答え合わせ」を押します。書いた答案はこの端末に残ります。</p>'}
     ${parts.map(p => {
       if (p.kind === 'なし') return `<div class="sheet estem">${p.label ? `<div class="elab">${esc(p.label)}</div>` : ''}<div class="eprompt">${esc(p.prompt)}</div></div>`;
@@ -673,8 +888,7 @@ function renderExam(){
         <div class="elab"><span>${esc(p.label)}</span><span class="ept">${x.revealed ? `${sumPts(rows, ch)} / ` : ''}${mx}点</span></div>
         <div class="eprompt">${esc(p.prompt)}</div>
         ${x.revealed ? `
-          <div class="mine"><div class="lab">自分の答案</div><p>${draft.trim() ? esc(draft) : '（未記入）'}</p></div>
-          <div class="answer"><div class="lab">模範解答</div><p>${esc(p.answer)}</p></div>
+          ${draft.trim() ? compareHTML(draft, p.answer) : `<div class="mine"><div class="lab">自分の答案</div><p>（未記入）</p></div><div class="answer"><div class="lab">模範解答</div><p>${esc(p.answer)}</p></div>`}
           <div class="kw"><div class="lab"><span>採点ポイント${p.keywords.some(k => k.points) ? '' : '（内訳がないので均等に配分）'}</span></div>
             ${kwHTML(rows, ch, i => `data-action="ekw" data-p="${p.order}" data-i="${i}"`)}</div>`
         : `<div class="write"><textarea class="${p.kind === '短答' ? 'short' : ''}" id="ex-${p.order}" data-exkey="${esc(draftKey(x.testId, p.order))}" aria-label="${esc(p.label)}の答案" placeholder="${p.kind === '短答' ? '例：①○○　②○○' : 'ここに書く'}">${esc(draft)}</textarea></div>`}
@@ -689,6 +903,11 @@ function saveExam(){
   const x = S.exam, sc = examScore(), at = new Date().toISOString();
   const rec = {key: x.testId + '@' + at, testId: x.testId, at, score: sc.score, max: sc.max, detail: sc.detail};
   S.examQ.push(rec); S.exams.push(rec);
+  examParts().filter(p => p.kind === '論述' && p.keywords.length).forEach(p => {
+    const rows = kwRows(p.keywords, p.points).filter(k => !k.note), ch = x.checked[p.order] || new Set();
+    S.kwMiss['ex:' + x.testId + ':' + p.order] = rows.filter(k => !ch.has(k.i)).map(k => k.text);
+  });
+  ls.set('zr-kwmiss', S.kwMiss);
   examParts().forEach(p => { try{ localStorage.removeItem(draftKey(x.testId, p.order)); }catch(e){} });
   persist(); scheduleSync();
   S.exam = null; S.tab = 'tests'; render(); window.scrollTo(0, 0);
@@ -712,10 +931,10 @@ document.addEventListener('click', e => {
   }
   else if (a === 'start'){
     S.from = 'home';
-    const pool = S.questions.filter(q => matches(q, S.f));
+    const pool = S.qs.filter(q => matches(q, S.f));
     startSession(pick(pool, S.f.size === 0 ? pool.length : S.f.size));
   }
-  else if (a === 'one'){ const q = S.questions.find(x => x.id === el.dataset.id); if (q){ S.from = 'list'; S.listY = window.scrollY; startSession([q]); } }
+  else if (a === 'one'){ const q = S.qs.find(x => x.id === el.dataset.id); if (q){ S.from = 'list'; S.listY = window.scrollY; startSession([q]); } }
   else if (a === 'ltype'){ S.listType = el.dataset.val; ls.set('zr-listtype', S.listType); render(); }
   else if (a === 'jump'){
     const d = document.getElementById(el.dataset.g); if (!d) return;
@@ -727,19 +946,45 @@ document.addEventListener('click', e => {
   else if (a === 'test'){
     S.from = 'home';
     const m = S.minitests.find(x => x.id === el.dataset.id);
-    startSession((m?.questionIds || []).map(id => S.questions.find(q => q.id === id)).filter(Boolean));
+    startSession(m ? testCards(m) : []);
   }
   else if (a === 'blank'){ s.open.add(Number(el.dataset.i)); renderSession(); }
-  else if (a === 'reveal'){ s.revealed = true; renderSession(); }
+  else if (a === 'reveal'){
+    const q = s.cards[s.i];
+    if (q.type === 'essay'){
+      const draft = ls.get('zr-draft-' + q.id, '');
+      s.auto = 0;
+      if (String(draft).trim()) kwRows(q.keywords || [], 0).forEach(k => { if (!k.note && kwInDraft(k.text, draft)){ s.checked.add(k.i); s.auto++; } });
+    }
+    s.revealed = true; renderSession();
+  }
+  else if (a === 'judge'){
+    document.querySelectorAll('.bin').forEach(x => s.inputs[x.dataset.bi] = x.value);
+    judgeFill(s.cards[s.i]); renderSession();
+  }
+  else if (a === 'modesw'){ S.f.mode = S.f.mode === 'write' ? 'tap' : 'write'; saveF(); s.inputs = {}; renderSession(); }
   else if (a === 'rate'){
     const q = s.cards[s.i]; const ok = el.dataset.ok === '1';
     s.results.push({q, ok}); record(q, ok);
-    if (q.type === 'essay'){ try{ localStorage.removeItem('zr-draft-' + q.id); }catch(e){} }
-    s.i++; s.revealed = false; s.open = new Set(); s.checked = new Set();
+    if (q.type === 'essay'){
+      try{ localStorage.removeItem('zr-draft-' + q.id); }catch(e){}
+      const rows = kwRows(q.keywords || [], 0).filter(k => !k.note);
+      if (rows.length){ S.kwMiss[q.id] = rows.filter(k => !s.checked.has(k.i)).map(k => k.text); ls.set('zr-kwmiss', S.kwMiss); }
+    }
+    s.i++; s.revealed = false; s.open = new Set(); s.checked = new Set(); s.inputs = {}; s.judged = null; s.auto = 0;
     renderSession(); window.scrollTo(0, 0);
+    setTimeout(() => document.querySelector('.bin')?.focus({preventScroll: true}), 50);
   }
   else if (a === 'exam'){ startExam(el.dataset.id); }
-  else if (a === 'examreveal'){ S.exam.revealed = true; renderExam(); window.scrollTo(0, 0); }
+  else if (a === 'examreveal'){
+    examParts().filter(p => p.kind !== 'なし').forEach(p => {
+      const draft = ls.get(draftKey(S.exam.testId, p.order), '');
+      if (!String(draft).trim()) return;
+      const set = S.exam.checked[p.order] || (S.exam.checked[p.order] = new Set());
+      kwRows(p.keywords, p.points).forEach(k => { if (!k.note && kwInDraft(k.text, draft)) set.add(k.i); });
+    });
+    S.exam.revealed = true; renderExam(); window.scrollTo(0, 0);
+  }
   else if (a === 'examsave'){ saveExam(); }
   else if (a === 'examquit'){ S.exam = null; S.tab = 'tests'; render(); }
   else if (a === 'retry'){ startSession(s.results.filter(r => !r.ok).map(r => r.q)); }
@@ -767,7 +1012,15 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('input', e => {
   if (e.target.id === 'essay') ls.set('zr-draft-' + e.target.dataset.id, e.target.value);
+  if (e.target.classList.contains('bin') && S.session) S.session.inputs[e.target.dataset.bi] = e.target.value;
   if (e.target.dataset.exkey) ls.set(e.target.dataset.exkey, e.target.value);
+});
+/* 書き込み式：改行キーで次の空欄へ。最後の空欄なら採点 */
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || !e.target.classList.contains('bin')) return;
+  e.preventDefault();
+  const all = [...document.querySelectorAll('.bin')], i = all.indexOf(e.target);
+  if (i < all.length - 1) all[i + 1].focus(); else document.querySelector('[data-action="judge"]')?.click();
 });
 document.addEventListener('submit', e => {
   if (e.target.id !== 'confForm') return;
@@ -785,6 +1038,8 @@ window.addEventListener('online', () => sync(false));
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync(false); });
 
 /* ---------- start ---------- */
+S.parts = S.parts.map(p => Object.assign({}, p, {keywords: (p.keywords || []).map(k => typeof k === 'string' ? {text: k, points: 0} : k)}));
+rebuild();
 render();
 sync(false);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
