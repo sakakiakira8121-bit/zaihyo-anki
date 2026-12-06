@@ -267,7 +267,15 @@ const ls = {
   get(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } },
   set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
 };
-const DEF = {types:['fill','essay'], ranks:['S','A','B'], status:'all', lecture:'', item:'', minitest:'', size:10, mode:'tap', review:''};
+const DEF = {types:['fill','essay'], ranks:['S','A','B'], status:'all', lecture:'', item:'', minitest:'', size:10, mode:'tap', review:'', scope:'all', line:'text', gap:3, timer:0};
+/* 論述の合格ライン（周回ごとに変える） */
+const LINES = {bones:'骨子', text:'文章', exact:'一字一句'};
+const LINE_RANK = {bones:1, text:2, exact:3};
+const LINE_HINT = {
+  bones:'1周目の基準：骨子とキーワードを箇条書きで書ければ○。',
+  text:'2〜3周目の基準：文章にして、採点キーワードの漏れがなければ○。',
+  exact:'仕上げの基準：テキストとほぼ同じ文言で書ければ○（1字ずつ比べます）。'
+};
 const S = {
   questions: ls.get('zr-questions', []),
   minitests: ls.get('zr-minitests', []),
@@ -279,6 +287,7 @@ const S = {
   examQ: ls.get('zr-examq', []),
   kwMiss: ls.get('zr-kwmiss', {}),   // 論述で前回抜けた採点キーワード（この端末だけ）
   wrong: ls.get('zr-wrong', {}),     // 書き込み式で前回まちがえた答え（この端末だけ）
+  lines: ls.get('zr-lines', {}),     // 論述で○にできた一番上の合格ライン（この端末だけ）
   qs: [],                            // 問題＋自動で作るキーワード穴埋め
   conf: ls.get('zr-conf', {url:'', token:''}),
   lastSync: ls.get('zr-lastSync', ''),
@@ -299,6 +308,22 @@ const pendingCount = () => S.dirty.length + S.examQ.length;
 
 /* ---------- helpers ---------- */
 const stOf = id => { const p = S.progress[id]; return !p ? 'new' : (p.status === 'ok' ? 'ok' : 'ng'); };
+/* 解き直しの時期：×のまま、前回から gap 日以上たった問題 */
+const DAY = 864e5;
+function isDue(id, gap){
+  const p = S.progress[id];
+  if (!p || p.status === 'ok' || !p.lastAt) return false;
+  return Date.now() - new Date(p.lastAt).getTime() >= gap * DAY - 3 * 36e5; // 3時間の余裕（朝夕の時刻ずれ）
+}
+/* 仕上げ対象：Sランク・振り返り問題・テストで出た（または×2回以上）のうち2つ以上 */
+function inTest(q){
+  if (q.testId) return true;
+  return S.minitests.some(m => !isReview(m) && (m.questionIds.includes(q.id) || (q.src && m.questionIds.includes(q.src))));
+}
+function isFinish(q){
+  const p = S.progress[q.src || q.id] || S.progress[q.id] || {};
+  return [q.rank === 'S', isKey(q), inTest(q) || (p.ngCount || 0) >= 2].filter(Boolean).length >= 2;
+}
 const lecSort = l => { const q = S.qs.find(x => x.lecture === l); return q ? (q.lectureSort ?? 0) : 0; };
 function matches(q, f, ignoreStatus){
   if (!f.types.includes(q.type)) return false;
@@ -313,7 +338,9 @@ function matches(q, f, ignoreStatus){
     if (f.review === 'all'){ if (!isKey(q)) return false; }
     else { const m = S.minitests.find(x => x.id === f.review); if (!m || !(m.questionIds.includes(q.id) || (q.src && m.questionIds.includes(q.src)))) return false; }
   }
-  if (!ignoreStatus && f.status !== 'all' && stOf(q.id) !== f.status) return false;
+  if (f.scope === 'finish' && !isFinish(q)) return false;
+  if (!ignoreStatus && f.status === 'due'){ if (!isDue(q.id, f.gap)) return false; }
+  else if (!ignoreStatus && f.status !== 'all' && stOf(q.id) !== f.status) return false;
   return true;
 }
 function weight(q){
@@ -590,7 +617,7 @@ function renderHome(){
   const nr = notReady(); if (nr){ $('#main').innerHTML = nr; return; }
   const f = S.f;
   const base = S.qs.filter(q => matches(q, f, true));
-  const c = {all: base.length, ok:0, ng:0, new:0}; base.forEach(q => c[stOf(q.id)]++);
+  const c = {all: base.length, ok:0, ng:0, new:0, due:0}; base.forEach(q => { c[stOf(q.id)]++; if (isDue(q.id, f.gap)) c.due++; });
   const pool = S.qs.filter(q => matches(q, f));
   const n = f.size === 0 ? pool.length : Math.min(f.size, pool.length);
   const lectures = [...new Set(S.qs.map(q => q.lecture))].sort((a, b) => lecSort(a) - lecSort(b));
@@ -617,21 +644,32 @@ function renderHome(){
       ${['fill','essay'].map(t => chip('types', t, TYPE[t], f.types.includes(t))).join('')}</div></div>
     <div class="field"><span class="lab">ランク</span><div class="chips">
       ${['S','A','B'].map(r => chip('ranks', r, r + 'ランク', f.ranks.includes(r))).join('')}</div></div>
+    <div class="field"><span class="lab">対象</span><div class="chips">
+      ${[['all','すべて'],['finish','仕上げ対象だけ']].map(([v, l]) => chip('scope', v, l, f.scope === v)).join('')}</div></div>
     <div class="field"><span class="lab">状態</span><div class="chips">
-      ${[['all','すべて'],['ng','まだ'],['new','未学習'],['ok','覚えた']].map(([v, l]) => chip('status', v, l, f.status === v)).join('')}</div></div>
+      ${[['all','すべて'],['ng','まだ'],['new','未学習'],['ok','覚えた'],['due','解き直し ' + c.due]].map(([v, l]) => chip('status', v, l, f.status === v)).join('')}</div></div>
+    ${f.status === 'due' ? `<div class="field"><span class="lab">解き直しの間隔（×を付けてから）</span><div class="chips">
+      ${[[1,'1日'],[3,'3日'],[7,'1週間']].map(([v, l]) => chip('gap', v, l, f.gap === v)).join('')}</div></div>` : ''}
+    <div class="field"><span class="lab">論述の合格ライン</span><div class="chips">
+      ${Object.entries(LINES).map(([v, l]) => chip('line', v, l, f.line === v)).join('')}</div>
+      <span class="hint" style="margin-top:0">${LINE_HINT[f.line]}</span></div>
+    <div class="field"><span class="lab">論述の制限時間</span><div class="chips">
+      ${[[0,'なし'],[3,'3分'],[5,'5分']].map(([v, l]) => chip('timer', v, l, f.timer === v)).join('')}</div></div>
     <div class="field"><span class="lab">穴埋めの解き方</span><div class="chips">
       ${modeChips()}</div></div>
     <div class="field"><span class="lab">出題数</span><div class="chips">
       ${[[10,'10問'],[20,'20問'],[0,'全部']].map(([v, l]) => chip('size', v, l, f.size === v)).join('')}</div></div>
     <button class="primary" data-action="start" ${n ? '' : 'disabled'}>${n ? n + '問を始める' : '条件に合う問題がありません'}</button>
-    <p class="hint">「まだ」を付けた問題ほど出やすくなります。書き込み式は自動で採点し、1字でも違えば「まだ」になります。</p>`;
+    <p class="hint">「まだ」を付けた問題ほど出やすくなります。書き込み式は自動で採点し、1字でも違えば「まだ」になります。<br>
+    仕上げ対象＝「Sランク」「重点（振り返り問題）」「テストで出た・×が2回以上」のうち2つ以上に当てはまる問題。<br>
+    解き直し＝「まだ」のまま、選んだ日数がたった問題。</p>`;
 }
 
 function renderList(){
   const nr = notReady(); if (nr){ $('#main').innerHTML = nr; return; }
   const lt = S.listType;
   const byLec = new Map();
-  S.qs.filter(q => lt === 'all' || (lt === 'key' ? isKey(q) : q.type === lt)).forEach(q => {
+  S.qs.filter(q => lt === 'all' || (lt === 'key' ? isKey(q) : lt === 'finish' ? isFinish(q) : q.type === lt)).forEach(q => {
     if (!byLec.has(q.lecture)) byLec.set(q.lecture, new Map());
     const m = byLec.get(q.lecture); const k = q.item + ' ' + q.itemName;
     if (!m.has(k)) m.set(k, []); m.get(k).push(q);
@@ -641,7 +679,7 @@ function renderList(){
   const done = qs => qs.filter(q => stOf(q.id) === 'ok').length;
   $('#main').innerHTML = `
     <div class="lfilter" role="group" aria-label="一覧に出す種類">
-      ${[['all','すべて'],['fill','穴埋め'],['essay','論述'],['key','重点']].map(([v, l]) => `<button class="chip" data-action="ltype" data-val="${v}" aria-pressed="${lt === v}">${l}</button>`).join('')}
+      ${[['all','すべて'],['fill','穴埋め'],['essay','論述'],['key','重点'],['finish','仕上げ']].map(([v, l]) => `<button class="chip" data-action="ltype" data-val="${v}" aria-pressed="${lt === v}">${l}</button>`).join('')}
     </div>
     <div class="lfilter" role="group" aria-label="穴埋めの解き方">${modeChips()}</div>
     <nav class="toc" id="toc" aria-label="目次">
@@ -649,7 +687,7 @@ function renderList(){
       <dl>${lecs.map(l => `<dt>${esc(l)}</dt><dd>${[...byLec.get(l)].map(([k, qs]) =>
         `<button data-action="jump" data-g="${gid(l, k)}"><b>${esc(k.split(' ')[0])}</b>${esc(k.slice(k.indexOf(' ') + 1))}</button>`).join('')}</dd>`).join('')}</dl>
     </nav>
-    <div class="legend"><span><i class="dot ok"></i>覚えた</span><span><i class="dot ng"></i>まだ</span><span><i class="dot"></i>未学習</span><span>タップでその1問を解く</span></div>
+    <div class="legend"><span><i class="dot ok"></i>覚えた</span><span><i class="dot ng"></i>まだ</span><span><i class="dot"></i>未学習</span><span>タップでその1問を解く</span><span>「骨子○」などは論述を○にできた合格ライン</span></div>
     ${lecs.length ? '' : '<div class="empty">この種類の問題はまだありません。</div>'}
     ${lecs.map(l => `<section class="lec"><h3>${esc(l)}</h3>
       ${[...byLec.get(l)].map(([k, qs]) => { const g = gid(l, k); return `<details class="item" id="${g}" data-g="${g}" ${S.openItems.has(g) ? 'open' : ''}>
@@ -657,7 +695,7 @@ function renderList(){
         ${qs.map(q => `<button class="row" data-action="one" data-id="${esc(q.id)}">
           <i class="dot ${stOf(q.id)}" aria-label="${({ok:'覚えた',ng:'まだ',new:'未学習'})[stOf(q.id)]}"></i>
           <span class="t">${esc(q.section ? q.section + '｜' : '')}${esc(q.topic)}${(() => { const p = S.progress[q.id]; return p && p.seen ? `<span class="tally">○${Math.max(p.seen - (p.ngCount || 0), 0)}　×${p.ngCount || 0}</span>` : ''; })()}</span>
-          ${isKey(q) ? '<span class="tag key">重点</span>' : ''}<span class="tag ${q.type === 'essay' ? 'essay' : ''}">${TYPE[q.type]}</span>
+          ${S.lines[q.id] ? `<span class="tag" title="○にできた合格ライン">${LINES[S.lines[q.id]]}○</span>` : ''}${isKey(q) ? '<span class="tag key">重点</span>' : ''}<span class="tag ${q.type === 'essay' ? 'essay' : ''}">${TYPE[q.type]}</span>
           ${q.rank ? `<span class="rank ${q.rank}">${q.rank}</span>` : ''}
         </button>`).join('')}</details>`; }).join('')}
     </section>`).join('')}`;
@@ -804,20 +842,26 @@ function renderSession(){
     const draft = ls.get('zr-draft-' + q.id, '');
     const rows = kwRows(q.keywords || [], 0);
     const pts = maxPts(rows), got = sumPts(rows, s.checked);
-    const nCheck = rows.filter(k => !k.note).length;
+    const nCheck = rows.filter(k => !k.note).length, nHit = rows.filter(k => !k.note && s.checked.has(k.i)).length;
+    const line = S.f.line, strict = line === 'exact' || (key && line !== 'bones');
+    const verdict = s.revealed ? lineVerdict(line, nHit, nCheck, draft, q.answer) : '';
     body = `<div class="sheet"><div class="prompt">${esc(q.prompt)}</div>
       ${s.revealed ? `
-        ${compareHTML(draft, q.answer, key)}
-        <div class="kw"><div class="lab"><span>採点キーワード</span>${nCheck ? `<span>${rows.filter(k => !k.note && s.checked.has(k.i)).length} / ${nCheck}${pts ? `　${got} / ${pts}点` : ''}</span>` : ''}</div>
+        ${verdict}
+        ${compareHTML(draft, q.answer, strict)}
+        <div class="kw"><div class="lab"><span>採点キーワード</span>${nCheck ? `<span>${nHit} / ${nCheck}${pts ? `　${got} / ${pts}点` : ''}</span>` : ''}</div>
           ${s.auto ? `<div class="auto">答案に語句が入っているキーワードに自動でチェックを付けました。意味が違っていたら外してください。</div>` : ''}
           ${rows.length ? kwHTML(rows, s.checked, i => `id="kw-${i}" data-action="kw" data-i="${i}"`)
             : `<div class="none">採点キーワードはまだ登録されていません。ミニテストの分析後に追加します。今は模範解答と見比べて採点してください。</div>`}
         </div>` : `
-        <div class="write"><label for="essay">答案を書く</label><textarea id="essay" data-id="${esc(q.id)}" placeholder="ここに書く（書かずに答え合わせしてもかまいません）">${esc(draft)}</textarea></div>`}
+        <div class="write"><label for="essay">答案を書く（合格ライン：${LINES[line]}）</label><textarea id="essay" data-id="${esc(q.id)}" placeholder="${line === 'bones' ? '骨子とキーワードを箇条書きで（例：・定義　・理由　・結論）' : 'ここに書く（書かずに答え合わせしてもかまいません）'}">${esc(draft)}</textarea></div>
+        ${S.f.timer ? `<p class="hint">制限時間 ${S.f.timer}分。思い出せなければ、時間になったら答え合わせへ進みましょう。</p>` : ''}`}
     </div>`;
   }
+  const timed = q.type === 'essay' && S.f.timer && !s.revealed;
+  if (timed && !s.t0) s.t0 = Date.now();
   $('#main').innerHTML = `
-    <div class="ptop"><span class="count">${s.i + 1} / ${total}</span>${q.type === 'fill' && !key && !s.judged && !s.revealed && !s.open.size ? `<button class="modesw" data-action="modesw">${write ? 'タップ式にする' : '書き込み式にする'}</button>` : ''}<button class="ghost" data-action="quit">終了</button></div>
+    <div class="ptop"><span class="count">${s.i + 1} / ${total}${timed ? `　<span id="timer"></span>` : ''}</span>${q.type === 'fill' && !key && !s.judged && !s.revealed && !s.open.size ? `<button class="modesw" data-action="modesw">${write ? 'タップ式にする' : '書き込み式にする'}</button>` : ''}<button class="ghost" data-action="quit">終了</button></div>
     <div class="bar"><i style="width:${s.i / total * 100}%"></i></div>
     <div class="meta">${key ? '<span class="tag key">重点</span>' : ''}<span class="tag ${q.type === 'essay' ? 'essay' : ''}">${TYPE[q.type]}</span>${q.rank ? `<span class="rank ${q.rank}">${q.rank}</span>` : ''}<span>${esc(q.lecture)}</span><span>${esc(q.item)} ${esc(q.itemName)}</span></div>
     <h2 class="topic">${esc(q.section ? q.section + '｜' : '')}${esc(q.topic)}</h2>
@@ -834,6 +878,35 @@ function renderSession(){
     ? `<button class="b-ng" data-action="rate" data-ok="0">まだ</button><button class="b-ok" data-action="rate" data-ok="1">覚えた</button>`
     : `<button class="b-reveal" data-action="reveal">${revealLabel}</button>`;
   $('#dock').hidden = false;
+  tickTimer();
+}
+/* 論述の制限時間 */
+let timerT;
+function tickTimer(){
+  clearTimeout(timerT);
+  const s = S.session, el = $('#timer');
+  if (!s || !el || !s.t0) return;
+  const left = Math.round((S.f.timer * 60000 - (Date.now() - s.t0)) / 1000);
+  if (left > 0){
+    el.textContent = '残り ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+    el.style.color = left <= 30 ? 'var(--red)' : '';
+    timerT = setTimeout(tickTimer, 1000);
+  } else {
+    el.textContent = '時間です'; el.style.color = 'var(--red)'; el.style.fontWeight = '700';
+    if (!s.timeUp){ s.timeUp = true; toast('時間です。答え合わせに進みましょう'); try{ navigator.vibrate?.(200); }catch(e){} }
+  }
+}
+/* 合格ラインの目安を出す（○×は自分で決める） */
+function lineVerdict(line, nHit, nCheck, draft, answer){
+  let ok, msg;
+  if (!String(draft).trim()) return '';
+  if (line === 'exact'){
+    const d = strictDiff(draft, answer), r = d.total ? d.hit / d.total : 0;
+    ok = r >= 0.95; msg = `模範解答の文字の${Math.round(r * 100)}%が一致`;
+  } else if (nCheck){
+    ok = nHit === nCheck; msg = ok ? '採点キーワードがすべて入っています' : `採点キーワードがあと${nCheck - nHit}個`;
+  } else return `<p class="hint" style="margin-top:0">採点キーワードが未登録です。合格ライン（${LINES[line]}）に照らして、模範解答と見比べて決めてください。</p>`;
+  return `<div class="judge ${ok ? 'ok' : 'ng'}" style="margin:0 0 4px;white-space:normal"><b>${ok ? '○' : '×'}</b><span>合格ライン（${LINES[line]}）の目安：${msg}</span></div>`;
 }
 function renderSummary(){
   const s = S.session;
@@ -925,7 +998,7 @@ document.addEventListener('click', e => {
     if (g === 'types' || g === 'ranks'){
       const arr = S.f[g]; const i = arr.indexOf(v);
       if (i >= 0){ if (arr.length > 1) arr.splice(i, 1); else return toast('1つ以上は選んでください'); } else arr.push(v);
-    } else if (g === 'size') S.f.size = Number(v);
+    } else if (g === 'size' || g === 'gap' || g === 'timer') S.f[g] = Number(v);
     else S.f[g] = v;
     saveF(); render();
   }
@@ -971,7 +1044,8 @@ document.addEventListener('click', e => {
       const rows = kwRows(q.keywords || [], 0).filter(k => !k.note);
       if (rows.length){ S.kwMiss[q.id] = rows.filter(k => !s.checked.has(k.i)).map(k => k.text); ls.set('zr-kwmiss', S.kwMiss); }
     }
-    s.i++; s.revealed = false; s.open = new Set(); s.checked = new Set(); s.inputs = {}; s.judged = null; s.auto = 0;
+    if (ok && q.type === 'essay' && (LINE_RANK[S.f.line] > (LINE_RANK[S.lines[q.id]] || 0))){ S.lines[q.id] = S.f.line; ls.set('zr-lines', S.lines); }
+    s.i++; s.revealed = false; s.open = new Set(); s.checked = new Set(); s.inputs = {}; s.judged = null; s.auto = 0; s.t0 = 0; s.timeUp = false;
     renderSession(); window.scrollTo(0, 0);
     setTimeout(() => document.querySelector('.bin')?.focus({preventScroll: true}), 50);
   }
@@ -989,7 +1063,7 @@ document.addEventListener('click', e => {
   else if (a === 'examquit'){ S.exam = null; S.tab = 'tests'; render(); }
   else if (a === 'retry'){ startSession(s.results.filter(r => !r.ok).map(r => r.q)); }
   else if (a === 'quit' || a === 'home'){
-    S.session = null; S.tab = S.from === 'list' ? 'list' : 'home'; render();
+    clearTimeout(timerT); S.session = null; S.tab = S.from === 'list' ? 'list' : 'home'; render();
     window.scrollTo(0, S.tab === 'list' ? S.listY : 0);
   }
 });
