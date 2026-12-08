@@ -111,6 +111,10 @@ h2.topic{font-family:var(--f-text);font-weight:700;font-size:var(--fs-l);line-he
 .bres.ok{background:var(--ok-soft);color:var(--ok);font-weight:700}
 .bres.ng{background:var(--red-soft)}
 .bres.ng .bn{color:var(--red)}
+[data-action=bself]{cursor:pointer}
+.bres.self{background:var(--ok-soft);color:var(--ok);font-weight:700;outline:1.5px dashed var(--ok);outline-offset:-1px}
+.bres.self .bn{color:var(--ok)}
+.bres .selfmark{font-family:var(--f-ui);font-size:11px;font-weight:700;margin-left:4px;white-space:nowrap}
 .bres .you{color:var(--pen);text-decoration:line-through;text-decoration-color:var(--red)}
 .bres .you mark{background:none;color:var(--red);font-weight:700}
 .bres .arrow{color:var(--muted);margin:0 4px;font-family:var(--f-ui);font-size:14px}
@@ -789,9 +793,11 @@ function fillWriteHTML(q){
       return `<span class="bw ${miss.has(w) ? 'miss' : ''}">${bn}<input class="bin" data-bi="${i}" value="${esc(s.inputs[i] || '')}" style="width:${em}em" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next" aria-label="空欄${i + 1}"></span>`;
     }
     const you = s.inputs[i] || '';
-    if (s.judged[i]) return `<span class="bres ok">${bn}${esc(w)}</span>`;
+    if (s.judged[i] && !(s.selfOk && s.selfOk.has(i))) return `<span class="bres ok">${bn}${esc(w)}</span>`;
     const d = diffChars(you.replace(/\s+/g, ''), w);
-    return `<span class="bres ng">${bn}<span class="you">${you.trim() ? d.a : '（空欄）'}</span><span class="arrow">→</span><span class="cor">${d.b}</span></span>`;
+    const body = `${bn}<span class="you">${you.trim() ? d.a : '（空欄）'}</span><span class="arrow">→</span><span class="cor">${d.b}</span>`;
+    if (s.selfOk && s.selfOk.has(i)) return `<span role="button" tabindex="0" class="bres self" data-action="bself" data-i="${i}" aria-label="空欄${i + 1}：自分で○にした。タップで×に戻す">${body}<span class="selfmark">自分で○</span></span>`;
+    return `<span role="button" tabindex="0" class="bres ng" data-action="bself" data-i="${i}" aria-label="空欄${i + 1}：×。意味が合っていればタップで○にする">${body}</span>`;
   });
 }
 function judgeFill(q){
@@ -831,7 +837,7 @@ function renderSession(){
     const missNote = missedOf(q).size ? '<p class="hint"><span style="color:var(--red)">●</span> は前回の論述で抜けたキーワードです。</p>' : '';
     body = `${q.prompt ? `<div class="fprompt">${esc(q.prompt)}</div>` : ''}
       <div class="sheet"><div class="theory">${write ? fillWriteHTML(q) : fillHTML(q)}</div>
-      ${write && s.judged ? `<div class="judge ${okN === nb ? 'ok' : 'ng'}"><span>正解</span><b>${okN}</b><span>/ ${nb}${okN === nb ? '　全問正解' : ''}</span></div>${okN === nb ? '' : '<p class="hint" style="margin-top:4px">1字でも違えば×です（全角・半角とスペースの違いは見ません）。</p>'}` : ''}</div>
+      ${write && s.judged ? `<div class="judge ${okN === nb ? 'ok' : 'ng'}"><span>正解</span><b>${okN}</b><span>/ ${nb}${okN === nb ? '　全問正解' : ''}</span></div>${okN === nb && !(s.selfOk && s.selfOk.size) ? '' : `<p class="hint" style="margin-top:4px">1字でも違えば×です（全角・半角とスペースの違いは見ません）。${okN === nb ? '' : '意味が合っていれば、×の空欄をタップして○にできます。'}${s.selfOk && s.selfOk.size ? `<br>自分で○にした空欄：${s.selfOk.size}個（タップで×に戻せます）` : ''}</p>`}` : ''}</div>
       ${missNote}
       <p class="hint">${key && !s.judged ? '重点（振り返り問題）なので書き込み式で出題します。' : ''}${write ? (s.judged ? '' : '空欄に答えを書いて「採点する」を押します。改行キーで次の空欄へ進みます。') : '空欄をタップすると答えが出ます。'}</p>`;
   } else if (q.type === 'qa'){
@@ -872,7 +878,7 @@ function renderSession(){
   const allOk = s.judged && s.judged.every(Boolean);
   $('#dockIn').innerHTML = write
     ? (s.judged
-      ? `<button class="${allOk ? 'b-ok' : 'b-ng'}" data-action="rate" data-ok="${allOk ? 1 : 0}">${allOk ? '覚えた で次へ' : 'まだ で次へ'}</button>`
+      ? `<button class="b-ng" data-action="rate" data-ok="0">まだ</button><button class="b-ok" data-action="rate" data-ok="1">覚えた</button>`
       : `<button class="b-reveal" data-action="judge">採点する</button>`)
     : showRate
     ? `<button class="b-ng" data-action="rate" data-ok="0">まだ</button><button class="b-ok" data-action="rate" data-ok="1">覚えた</button>`
@@ -1033,7 +1039,20 @@ document.addEventListener('click', e => {
   }
   else if (a === 'judge'){
     document.querySelectorAll('.bin').forEach(x => s.inputs[x.dataset.bi] = x.value);
-    judgeFill(s.cards[s.i]); renderSession();
+    s.selfOk = new Set(); judgeFill(s.cards[s.i]); renderSession();
+  }
+  else if (a === 'bself'){
+    const i = Number(el.dataset.i), q = s.cards[s.i];
+    const prev = S.wrong[q.id] || {};
+    if (s.selfOk.has(i)){
+      s.selfOk.delete(i); s.judged[i] = false;
+      if (norm(s.inputs[i])) prev[i] = String(s.inputs[i]).trim();
+    } else {
+      s.selfOk.add(i); s.judged[i] = true; delete prev[i];
+    }
+    if (Object.keys(prev).length) S.wrong[q.id] = prev; else delete S.wrong[q.id];
+    ls.set('zr-wrong', S.wrong);
+    const y = window.scrollY; renderSession(); window.scrollTo(0, y);
   }
   else if (a === 'modesw'){ S.f.mode = S.f.mode === 'write' ? 'tap' : 'write'; saveF(); s.inputs = {}; renderSession(); }
   else if (a === 'rate'){
@@ -1045,7 +1064,7 @@ document.addEventListener('click', e => {
       if (rows.length){ S.kwMiss[q.id] = rows.filter(k => !s.checked.has(k.i)).map(k => k.text); ls.set('zr-kwmiss', S.kwMiss); }
     }
     if (ok && q.type === 'essay' && (LINE_RANK[S.f.line] > (LINE_RANK[S.lines[q.id]] || 0))){ S.lines[q.id] = S.f.line; ls.set('zr-lines', S.lines); }
-    s.i++; s.revealed = false; s.open = new Set(); s.checked = new Set(); s.inputs = {}; s.judged = null; s.auto = 0; s.t0 = 0; s.timeUp = false;
+    s.i++; s.revealed = false; s.open = new Set(); s.checked = new Set(); s.inputs = {}; s.judged = null; s.selfOk = new Set(); s.auto = 0; s.t0 = 0; s.timeUp = false;
     renderSession(); window.scrollTo(0, 0);
     setTimeout(() => document.querySelector('.bin')?.focus({preventScroll: true}), 50);
   }
