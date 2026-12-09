@@ -146,6 +146,30 @@ textarea{width:100%;min-height:220px;resize:vertical;border:1.5px solid var(--ru
 .kw label{display:flex;align-items:flex-start;gap:10px;padding:10px 0;border-top:1px solid var(--rule);font-size:var(--fs-m)}
 .kw input{width:22px;height:22px;margin-top:3px;accent-color:var(--ok);flex:none}
 .kw .pt{margin-left:auto;white-space:nowrap;color:var(--muted);font-variant-numeric:tabular-nums;font-size:var(--fs-s)}
+.ck{margin-top:16px}
+.role{display:inline-block;font-family:var(--f-ui);font-size:11px;font-weight:700;color:var(--pen);border:1px solid var(--pen);border-radius:4px;padding:0 5px;margin-right:6px;line-height:1.6;vertical-align:2px}
+.skel{margin:12px 0 0;padding:10px 12px;border:1px dashed var(--pen);border-radius:8px;font-size:var(--fs-s)}
+.skel b{color:var(--pen)}
+.skbtn{margin-top:10px;border:1.5px solid var(--rule);background:var(--card);border-radius:8px;padding:8px 12px;font-size:var(--fs-s);min-height:40px;color:var(--pen)}
+.rolesum{display:grid;grid-template-columns:auto 1fr auto;gap:4px 10px;align-items:center;font-size:var(--fs-s);margin-top:6px}
+.rolesum .bg{height:8px;border-radius:4px;background:var(--red-soft);overflow:hidden}
+.rolesum .bg i{display:block;height:100%;background:var(--ok)}
+.ck .lab{font-size:12px;letter-spacing:.1em;color:var(--muted);font-weight:700;margin-bottom:8px;display:flex;justify-content:space-between}
+.ckrow{display:flex;align-items:flex-start;gap:10px;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--rule);padding:10px 0;font:inherit;color:inherit;cursor:pointer}
+.ckrow .mk{flex:none;width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px}
+.ckrow.ok .mk{background:var(--ok-soft);color:var(--ok)}
+.ckrow.ng .mk{background:var(--red-soft);color:var(--red)}
+.ckrow .tx{flex:1;font-family:var(--f-text);font-size:var(--fs-m);line-height:1.7}
+.ckrow.ng .tx{color:var(--pen)}
+.ckrow .hist{flex:none;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;margin-top:4px}
+.ckrow .hist em{font-style:normal;color:var(--red);margin-right:6px}
+.cksum{margin:14px 0 0;text-align:left}
+.cksum h3{font-size:var(--fs-s);margin:14px 0 6px}
+.cksum .q{font-size:var(--fs-s);margin:10px 0 4px;font-weight:700}
+.cksum .bar2{display:flex;gap:3px;flex-wrap:wrap}
+.cksum .bar2 i{display:inline-block;min-width:22px;padding:2px 6px;border-radius:4px;font-style:normal;font-size:11px;text-align:center}
+.cksum .bar2 i.ok{background:var(--ok-soft);color:var(--ok)}
+.cksum .bar2 i.ng{background:var(--red-soft);color:var(--red)}
 .kw .none{font-size:var(--fs-s);color:var(--muted);border-top:1px solid var(--rule);padding-top:10px}
 
 .dock{position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--card);border-top:1px solid var(--rule);
@@ -289,7 +313,8 @@ const S = {
   exams: ls.get('zr-exams', []),
   logQ: ls.get('zr-logq', []),
   examQ: ls.get('zr-examq', []),
-  kwMiss: ls.get('zr-kwmiss', {}),   // 論述で前回抜けた採点キーワード（この端末だけ）
+  kwMiss: ls.get('zr-kwmiss', {}),
+  chunkStat: ls.get('zr-chunks', {}),   // 論述のかたまりごとの○×の累計（この端末だけ）   // 論述で前回抜けた採点キーワード（この端末だけ）
   wrong: ls.get('zr-wrong', {}),     // 書き込み式で前回まちがえた答え（この端末だけ）
   lines: ls.get('zr-lines', {}),     // 論述で○にできた一番上の合格ライン（この端末だけ）
   qs: [],                            // 問題＋自動で作るキーワード穴埋め
@@ -302,6 +327,8 @@ const S = {
   openItems: new Set(ls.get('zr-open', [])),
   from: 'home', listY: 0
 };
+/* 前の版で保存した問題には、かたまりの区切りがないので作る（次の同期でも作り直される） */
+S.questions.forEach(q => { if (!q.chunks) q.chunks = chunksOf(q.answer); if (!q.roles) q.roles = q.chunks.map(() => ''); });
 /* 一問一答は論述に統合したので、保存済みの絞り込みから外す */
 S.f.types = S.f.types.filter(t => t !== 'qa'); if (!S.f.types.length) S.f.types = ['fill','essay'];
 function persist(){
@@ -512,8 +539,87 @@ function normQ(r){
     section: String(r.section ?? ''), topic: String(r.topic ?? ''),
     rank: String(r.rank ?? '').trim().toUpperCase().replace(/[ＳＡＢ]/, c => ({'Ｓ':'S','Ａ':'A','Ｂ':'B'}[c])),
     order: Number(r.order) || 0,
-    text: String(r.text ?? ''), prompt: String(r.prompt ?? ''), answer: String(r.answer ?? ''), keywords: kw
+    text: String(r.text ?? ''), prompt: String(r.prompt ?? ''), answer: String(r.answer ?? '').replace(/〔[^〕]*〕/g, '').replace(/／/g, ''), keywords: kw,
+    chunks: chunksOf(String(r.answer ?? '')).map(stripRole), roles: chunksOf(String(r.answer ?? '')).map(roleOf)
   };
+}
+/* ---------- 論述の模範解答を意味のかたまりに区切る ----------
+   答えの欄に「／」があればそこで区切る。なければ句読点と「〜ため」などの切れ目で、
+   だいたい10〜30字のかたまりにする。改行（⑴⑵など）では必ず区切る */
+/* かたまりの頭の〔主語〕〔理由〕などが役割 */
+const roleOf = c => { const m = String(c).match(/^\s*〔([^〕]*)〕/); return m ? m[1].trim() : ''; };
+const stripRole = c => String(c).replace(/^\s*〔[^〕]*〕\s*/, '');
+const hasRoles = q => q.roles && q.roles.some(Boolean);
+const flowOf = q => (q.roles || []).map(r => r || '？').join(' → ');
+function chunksOf(raw){
+  const CK_MIN = 10, CK_MAX = 30;
+  const CK_JOINT = /(ことから|ことにより|ことによって|ため(?![のにで])|ので|ように|として|とともに|において|に基づいて|によって|に関して|と同様に|ことには|であり|であって|ではなく|とは)(?=[^、。])/g;
+  const src = String(raw ?? '').trim();
+  if (!src) return [];
+  if (src.includes('／')) return src.split(/／|\r?\n/).map(x => x.trim()).filter(Boolean);
+  const out = [];
+  src.split(/\r?\n/).map(x => x.trim()).filter(Boolean).forEach(para => {
+    let pieces = para.replace(/([、。])/g, '$1\u0000').split('\u0000').filter(Boolean);
+    // 長すぎるかたまりは「〜ため」などの後ろで分ける
+    pieces = pieces.flatMap(pc => {
+      if (Array.from(pc).length <= CK_MAX) return [pc];
+      const cuts = [0];
+      for (const m of pc.matchAll(CK_JOINT)){
+        const at = m.index + m[0].length;
+        if (at - cuts[cuts.length - 1] >= CK_MIN && Array.from(pc.slice(at)).length >= CK_MIN) cuts.push(at);
+      }
+      return cuts.map((c, i) => pc.slice(c, cuts[i + 1])).filter(Boolean);
+    });
+    // 短すぎるかたまりは次とつなげる
+    const merged = [];
+    pieces.forEach(pc => {
+      const last = merged[merged.length - 1];
+      if (last !== undefined && Array.from(last).length < CK_MIN) merged[merged.length - 1] = last + pc;
+      else merged.push(pc);
+    });
+    if (merged.length > 1 && Array.from(merged[merged.length - 1]).length < CK_MIN){ const t = merged.pop(); merged[merged.length - 1] += t; }
+    out.push(...merged);
+  });
+  return out;
+}
+/* かたまりごとの○×の累計（この端末だけ）。キーはかたまりの文 */
+/* かたまりの語句（漢字・カタカナ）の6割以上が答案にあれば、書けたものとして最初に○を付けておく */
+function chunkInDraft(c, draft){
+  const ws = [...wordsOf(c)]; if (!ws.length) return false;
+  const hay = norm(draft);
+  return ws.filter(w => hay.includes(norm(w))).length / ws.length >= 0.6;
+}
+function chunkStatOf(q){ return S.chunkStat[q.id] || {}; }
+function saveChunkStat(q, okSet){
+  const st = Object.assign({}, chunkStatOf(q));
+  q.chunks.forEach((c, i) => { const p = st[c] || [0, 0, 0]; const ok = okSet.has(i); st[c] = [p[0] + (ok ? 1 : 0), p[1] + 1, ok ? 1 : 0]; });
+  S.chunkStat[q.id] = st; ls.set('zr-chunks', S.chunkStat);
+}
+/* 役割ごとの書けた割合。今回の分と、これまでの全部（この端末） */
+function roleSumHTML(es){
+  const now = {}, all = {};
+  const add = (t, r, ok) => { if (!r) return; t[r] = t[r] || [0, 0]; t[r][0] += ok; t[r][1] += 1; };
+  es.forEach(x => x.q.roles && x.q.roles.forEach((r, i) => add(now, r, x.cks.has(i) ? 1 : 0)));
+  S.questions.filter(q => hasRoles(q) && S.chunkStat[q.id]).forEach(q => {
+    const st = S.chunkStat[q.id];
+    q.chunks.forEach((c, i) => { const p = st[c]; const r = q.roles[i]; if (!p || !r) return; all[r] = all[r] || [0, 0]; all[r][0] += p[0]; all[r][1] += p[1]; });
+  });
+  const keys = ['主語', '対象', '定義', '条件', '理由', '結果'].concat(Object.keys(all).filter(k => !['主語', '対象', '定義', '条件', '理由', '結果'].includes(k)));
+  const rows = keys.filter(k => all[k] || now[k]);
+  if (!rows.length) return '';
+  return `<h3>役割ごとの書けた割合</h3><div class="rolesum">${rows.map(k => { const a = all[k] || [0, 0], n = now[k];
+    return `<span class="role">${esc(k)}</span><span class="bg"><i style="width:${a[1] ? Math.round(a[0] / a[1] * 100) : 0}%"></i></span><span>${n ? `今回 ${n[0]}/${n[1]}　` : ''}累計 ${a[0]}/${a[1]}</span>`; }).join('')}</div>
+    <p class="hint" style="margin-top:6px">緑の帯は、これまでの全部の論述での書けた割合です（この端末の記録）。</p>`;
+}
+function chunksHTML(q, okSet){
+  const st = chunkStatOf(q), n = q.chunks.length, hit = q.chunks.filter((c, i) => okSet.has(i)).length;
+  return `<div class="ck"><div class="lab"><span>模範解答（かたまりごと）</span><span>書けた ${hit} / ${n}</span></div>
+    ${q.chunks.map((c, i) => { const p = st[c]; const ok = okSet.has(i);
+      return `<button class="ckrow ${ok ? 'ok' : 'ng'}" data-action="ck" data-i="${i}" aria-pressed="${ok}">
+        <span class="mk">${ok ? '○' : '×'}</span><span class="tx">${q.roles && q.roles[i] ? `<span class="role">${esc(q.roles[i])}</span>` : ''}${esc(c)}</span>
+        ${p ? `<span class="hist">${p[2] ? '' : '<em>前回×</em>'}${p[0]}/${p[1]}</span>` : ''}</button>`; }).join('')}
+    ${hasRoles(q) ? `<p class="hint" style="margin:8px 0 0">骨組み：${esc(flowOf(q))}</p>` : ''}
+    <p class="hint" style="margin:6px 0 0">タップで○×を切り替えます。右の数字は、これまでに書けた回数／解いた回数です。</p></div>`;
 }
 function normM(r){
   return {
@@ -850,7 +956,8 @@ function renderSession(){
     const pts = maxPts(rows), got = sumPts(rows, s.checked);
     const nCheck = rows.filter(k => !k.note).length, nHit = rows.filter(k => !k.note && s.checked.has(k.i)).length;
     const line = S.f.line, strict = line === 'exact' || (key && line !== 'bones');
-    const verdict = s.revealed ? lineVerdict(line, nHit, nCheck, draft, q.answer) : '';
+    const ckN = q.chunks ? q.chunks.length : 0, ckHit = s.cks ? s.cks.size : 0;
+    const verdict = s.revealed ? lineVerdict(line, nHit, nCheck, draft, q.answer, ckN > 1 ? [ckHit, ckN] : null) : '';
     body = `<div class="sheet"><div class="prompt">${esc(q.prompt)}</div>
       ${s.revealed ? `
         ${verdict}
@@ -858,8 +965,10 @@ function renderSession(){
         <div class="kw"><div class="lab"><span>採点キーワード</span>${nCheck ? `<span>${nHit} / ${nCheck}${pts ? `　${got} / ${pts}点` : ''}</span>` : ''}</div>
           ${s.auto ? `<div class="auto">答案に語句が入っているキーワードに自動でチェックを付けました。意味が違っていたら外してください。</div>` : ''}
           ${rows.length ? kwHTML(rows, s.checked, i => `id="kw-${i}" data-action="kw" data-i="${i}"`)
-            : `<div class="none">採点キーワードはまだ登録されていません。ミニテストの分析後に追加します。今は模範解答と見比べて採点してください。</div>`}
-        </div>` : `
+            : `<div class="none">採点キーワードはまだ登録されていません。今は模範解答と見比べて採点してください。</div>`}
+        </div>
+        ${q.chunks && q.chunks.length > 1 ? chunksHTML(q, s.cks || new Set()) : ''}` : `
+        ${hasRoles(q) ? (s.showSk ? `<div class="skel"><b>骨組み</b>　${esc(flowOf(q))}</div>` : `<button class="skbtn" data-action="skel">骨組みを見る</button>`) : ''}
         <div class="write"><label for="essay">答案を書く（合格ライン：${LINES[line]}）</label><textarea id="essay" data-id="${esc(q.id)}" placeholder="${line === 'bones' ? '骨子とキーワードを箇条書きで（例：・定義　・理由　・結論）' : 'ここに書く（書かずに答え合わせしてもかまいません）'}">${esc(draft)}</textarea></div>
         ${S.f.timer ? `<p class="hint">制限時間 ${S.f.timer}分。思い出せなければ、時間になったら答え合わせへ進みましょう。</p>` : ''}`}
     </div>`;
@@ -903,10 +1012,13 @@ function tickTimer(){
   }
 }
 /* 合格ラインの目安を出す（○×は自分で決める） */
-function lineVerdict(line, nHit, nCheck, draft, answer){
+function lineVerdict(line, nHit, nCheck, draft, answer, ck){
   let ok, msg;
   if (!String(draft).trim()) return '';
-  if (line === 'exact'){
+  if (line === 'text' && ck){
+    ok = ck[0] === ck[1] && (!nCheck || nHit === nCheck);
+    msg = ok ? 'かたまりがすべて書けています' : (ck[0] < ck[1] ? `書けていないかたまりがあと${ck[1] - ck[0]}つ` : `採点キーワードがあと${nCheck - nHit}個`);
+  } else if (line === 'exact'){
     const d = strictDiff(draft, answer), r = d.total ? d.hit / d.total : 0;
     ok = r >= 0.95; msg = `模範解答の文字の${Math.round(r * 100)}%が一致`;
   } else if (nCheck){
@@ -919,6 +1031,12 @@ function renderSummary(){
   const ok = s.results.filter(r => r.ok).length, ng = s.results.length - ok;
   $('#main').innerHTML = `<div class="summary"><h2>おつかれさまでした</h2>
     <div class="sumrow"><div class="ok"><b>${ok}</b>覚えた</div><div class="ng"><b>${ng}</b>まだ</div></div>
+    ${(() => { const es = s.results.filter(r => r.cks); if (!es.length) return '';
+      return `<div class="cksum"><h3>論述：どのかたまりが書けたか</h3>${es.map(r => { const st = chunkStatOf(r.q);
+        return `<div class="q">${esc(r.q.topic)}</div><div class="bar2">${r.q.chunks.map((c, i) => { const p = st[c] || [0, 0];
+          return `<i class="${r.cks.has(i) ? 'ok' : 'ng'}" title="${esc(c)}">${i + 1}　${p[0]}/${p[1]}</i>`; }).join('')}</div>`; }).join('')}
+        <p class="hint" style="margin-top:8px">数字は、かたまりの番号と、これまでに書けた回数／解いた回数です。色は今回の○×です。</p>
+        ${roleSumHTML(es)}</div>`; })()}
     <div class="stack">
       ${ng ? `<button class="primary" data-action="retry">「まだ」の${ng}問をもう一度</button>` : ''}
       <button class="ghost" data-action="home">${S.from === 'list' ? '一覧に戻る' : '出題画面に戻る'}</button>
@@ -1034,12 +1152,23 @@ document.addEventListener('click', e => {
       const draft = ls.get('zr-draft-' + q.id, '');
       s.auto = 0;
       if (String(draft).trim()) kwRows(q.keywords || [], 0).forEach(k => { if (!k.note && kwInDraft(k.text, draft)){ s.checked.add(k.i); s.auto++; } });
+      s.cks = new Set();
+      if (String(draft).trim()) (q.chunks || []).forEach((c, i) => { if (chunkInDraft(c, draft)) s.cks.add(i); });
     }
     s.revealed = true; renderSession();
   }
   else if (a === 'judge'){
     document.querySelectorAll('.bin').forEach(x => s.inputs[x.dataset.bi] = x.value);
     s.selfOk = new Set(); judgeFill(s.cards[s.i]); renderSession();
+  }
+  else if (a === 'skel'){
+    const d = document.getElementById('essay'); if (d) ls.set('zr-draft-' + d.dataset.id, d.value);
+    s.showSk = true; const y = window.scrollY; renderSession(); window.scrollTo(0, y);
+  }
+  else if (a === 'ck'){
+    const i = Number(el.dataset.i); if (!s.cks) s.cks = new Set();
+    s.cks.has(i) ? s.cks.delete(i) : s.cks.add(i);
+    const y = window.scrollY; renderSession(); window.scrollTo(0, y);
   }
   else if (a === 'bself'){
     const i = Number(el.dataset.i), q = s.cards[s.i];
@@ -1057,14 +1186,15 @@ document.addEventListener('click', e => {
   else if (a === 'modesw'){ S.f.mode = S.f.mode === 'write' ? 'tap' : 'write'; saveF(); s.inputs = {}; renderSession(); }
   else if (a === 'rate'){
     const q = s.cards[s.i]; const ok = el.dataset.ok === '1';
-    s.results.push({q, ok}); record(q, ok);
+    s.results.push({q, ok, cks: q.type === 'essay' && s.revealed && q.chunks && q.chunks.length > 1 ? new Set(s.cks || []) : null}); record(q, ok);
+    if (q.type === 'essay' && s.revealed && q.chunks && q.chunks.length > 1) saveChunkStat(q, s.cks || new Set());
     if (q.type === 'essay'){
       try{ localStorage.removeItem('zr-draft-' + q.id); }catch(e){}
       const rows = kwRows(q.keywords || [], 0).filter(k => !k.note);
       if (rows.length){ S.kwMiss[q.id] = rows.filter(k => !s.checked.has(k.i)).map(k => k.text); ls.set('zr-kwmiss', S.kwMiss); }
     }
     if (ok && q.type === 'essay' && (LINE_RANK[S.f.line] > (LINE_RANK[S.lines[q.id]] || 0))){ S.lines[q.id] = S.f.line; ls.set('zr-lines', S.lines); }
-    s.i++; s.revealed = false; s.open = new Set(); s.checked = new Set(); s.inputs = {}; s.judged = null; s.selfOk = new Set(); s.auto = 0; s.t0 = 0; s.timeUp = false;
+    s.i++; s.revealed = false; s.open = new Set(); s.checked = new Set(); s.inputs = {}; s.judged = null; s.selfOk = new Set(); s.cks = null; s.showSk = false; s.auto = 0; s.t0 = 0; s.timeUp = false;
     renderSession(); window.scrollTo(0, 0);
     setTimeout(() => document.querySelector('.bin')?.focus({preventScroll: true}), 50);
   }
