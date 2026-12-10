@@ -98,6 +98,13 @@ h2.topic{font-family:var(--f-text);font-weight:700;font-size:var(--fs-l);line-he
 .blank.open .bt{visibility:visible;color:var(--red);font-weight:700}
 .blank.open .bn{color:var(--red)}
 
+.blank .bp{visibility:hidden}
+.blank .bp.on{visibility:visible;color:var(--red);font-weight:700}
+.blank.open .bp{visibility:visible;color:var(--red);font-weight:700}
+.blank .bsep{display:inline-block;width:0;height:1em;border-left:2px dotted var(--pen);margin:0 3px;vertical-align:-2px}
+.blank.open .bsep{border-left-color:var(--red);opacity:.5}
+.blank.part{background:var(--red-soft)}
+.blank .bcnt{font-family:var(--f-ui);font-size:11px;color:var(--pen);margin-left:4px;white-space:nowrap}
 .blank .prev{font-family:var(--f-ui);font-size:12px;color:var(--muted);margin-left:4px;font-weight:400}
 .blank.miss .bn::before,.bw.miss .bn::before{content:"●";color:var(--red);margin-right:2px}
 .fprompt{font-weight:700;font-size:var(--fs-m);line-height:1.7;margin-bottom:12px}
@@ -882,11 +889,28 @@ function mapBlanks(text, fn){
 const answersOf = text => [...String(text).matchAll(/「([^」]*)」/g)].map(m => m[1]);
 /* キーワード穴埋めで、前回の論述で抜けたキーワード */
 const missedOf = q => new Set(q.src ? (S.kwMiss[q.src] || []).map(kwCore) : []);
+/* 長い空欄（15字超）を、ひらがなの後ろに漢字・カタカナが続くところで8字以上ずつに分ける */
+function splitBlank(w){
+  const a = Array.from(String(w)), n = a.length;
+  if (n <= 15) return [w];
+  const kana = c => /[\u3041-\u309F、]/.test(c), head = c => /[\u4E00-\u9FFF\u30A0-\u30FF（「]/.test(c);
+  const out = []; let last = 0;
+  for (let p = 1; p < n; p++){
+    if (kana(a[p - 1]) && head(a[p]) && p - last >= 8 && n - p >= 5){ out.push(a.slice(last, p).join('')); last = p; }
+  }
+  out.push(a.slice(last).join(''));
+  return out;
+}
 function fillHTML(q){
   const s = S.session, prev = S.wrong[q.id] || {}, miss = missedOf(q);
+  if (!s.parts) s.parts = {};
   return mapBlanks(q.text, (i, w) => {
     const open = s.open.has(i) || s.revealed;
-    return `<button class="blank ${open ? 'open' : ''} ${miss.has(w) ? 'miss' : ''}" data-action="blank" data-i="${i}" aria-label="空欄${i + 1}${open ? '：' + esc(w) : '（タップで答え）'}"><span class="bn">${CIRC[i] || (i + 1)}</span><span class="bt">${esc(w)}</span>${open && prev[i] ? `<span class="prev">前回×${esc(prev[i])}</span>` : ''}</button>`;
+    const ps = splitBlank(w), k = open ? ps.length : (s.parts[i] || 0);
+    const body = ps.length > 1
+      ? ps.map((t, j) => `<span class="bp ${j < k ? 'on' : ''}">${esc(t)}</span>`).join('<span class="bsep" aria-hidden="true"></span>') + (open ? '' : `<span class="bcnt">${k}/${ps.length}</span>`)
+      : `<span class="bt">${esc(w)}</span>`;
+    return `<button class="blank ${open ? 'open' : ''} ${k && !open ? 'part' : ''} ${miss.has(w) ? 'miss' : ''}" data-action="blank" data-i="${i}" aria-label="空欄${i + 1}${open ? '：' + esc(w) : ps.length > 1 ? `（${ps.length}つに分かれています。タップで1つずつ答え）` : '（タップで答え）'}"><span class="bn">${CIRC[i] || (i + 1)}</span>${body}${open && prev[i] ? `<span class="prev">前回×${esc(prev[i])}</span>` : ''}</button>`;
   });
 }
 /* 書き込み式：答える前は入力欄、採点後は○×と差分 */
@@ -976,7 +1000,7 @@ function renderSession(){
   const timed = q.type === 'essay' && S.f.timer && !s.revealed;
   if (timed && !s.t0) s.t0 = Date.now();
   $('#main').innerHTML = `
-    <div class="ptop"><span class="count">${s.i + 1} / ${total}${timed ? `　<span id="timer"></span>` : ''}</span>${q.type === 'fill' && !key && !s.judged && !s.revealed && !s.open.size ? `<button class="modesw" data-action="modesw">${write ? 'タップ式にする' : '書き込み式にする'}</button>` : ''}<button class="ghost" data-action="quit">終了</button></div>
+    <div class="ptop"><span class="count">${s.i + 1} / ${total}${timed ? `　<span id="timer"></span>` : ''}</span>${q.type === 'fill' && !key && !s.judged && !s.revealed && !s.open.size && !Object.keys(s.parts || {}).length ? `<button class="modesw" data-action="modesw">${write ? 'タップ式にする' : '書き込み式にする'}</button>` : ''}<button class="ghost" data-action="quit">終了</button></div>
     <div class="bar"><i style="width:${s.i / total * 100}%"></i></div>
     <div class="meta">${key ? '<span class="tag key">重点</span>' : ''}<span class="tag ${q.type === 'essay' ? 'essay' : ''}">${TYPE[q.type]}</span>${q.rank ? `<span class="rank ${q.rank}">${q.rank}</span>` : ''}<span>${esc(q.lecture)}</span><span>${esc(q.item)} ${esc(q.itemName)}</span></div>
     <h2 class="topic">${esc(q.section ? q.section + '｜' : '')}${esc(q.topic)}</h2>
@@ -1145,7 +1169,14 @@ document.addEventListener('click', e => {
     const m = S.minitests.find(x => x.id === el.dataset.id);
     startSession(m ? testCards(m) : []);
   }
-  else if (a === 'blank'){ s.open.add(Number(el.dataset.i)); renderSession(); }
+  else if (a === 'blank'){
+    const i = Number(el.dataset.i), q = s.cards[s.i];
+    const n = splitBlank(answersOf(q.text)[i] || '').length;
+    if (!s.parts) s.parts = {};
+    s.parts[i] = (s.parts[i] || 0) + 1;
+    if (s.parts[i] >= n) s.open.add(i);
+    const y = window.scrollY; renderSession(); window.scrollTo(0, y);
+  }
   else if (a === 'reveal'){
     const q = s.cards[s.i];
     if (q.type === 'essay'){
@@ -1194,7 +1225,7 @@ document.addEventListener('click', e => {
       if (rows.length){ S.kwMiss[q.id] = rows.filter(k => !s.checked.has(k.i)).map(k => k.text); ls.set('zr-kwmiss', S.kwMiss); }
     }
     if (ok && q.type === 'essay' && (LINE_RANK[S.f.line] > (LINE_RANK[S.lines[q.id]] || 0))){ S.lines[q.id] = S.f.line; ls.set('zr-lines', S.lines); }
-    s.i++; s.revealed = false; s.open = new Set(); s.checked = new Set(); s.inputs = {}; s.judged = null; s.selfOk = new Set(); s.cks = null; s.showSk = false; s.auto = 0; s.t0 = 0; s.timeUp = false;
+    s.i++; s.revealed = false; s.open = new Set(); s.parts = {}; s.checked = new Set(); s.inputs = {}; s.judged = null; s.selfOk = new Set(); s.cks = null; s.showSk = false; s.auto = 0; s.t0 = 0; s.timeUp = false;
     renderSession(); window.scrollTo(0, 0);
     setTimeout(() => document.querySelector('.bin')?.focus({preventScroll: true}), 50);
   }
