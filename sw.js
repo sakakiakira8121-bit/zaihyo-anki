@@ -1,6 +1,6 @@
 // 財表 理論暗記：オフライン用のキャッシュ
 // アプリのファイルを更新したら VERSION の数字を1つ上げる
-const VERSION = 'zr-v11';
+const VERSION = 'zr-v12';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 const FONT_CACHE = 'zr-fonts';
 
@@ -10,7 +10,7 @@ self.addEventListener('install', e => {
 
 self.addEventListener('activate', e => {
   e.waitUntil(
-    caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION && k !== FONT_CACHE).map(k => caches.delete(k))))
+    caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION && k !== FONT_CACHE && k !== 'zr-audio').map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -19,6 +19,9 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
+
+  // 音声（audio/）はアプリ側で保存するので、ここでは触らない
+  if (url.origin === self.location.origin && url.pathname.includes('/audio/')) return;
 
   // アプリ本体：手元のコピーをすぐ返し、裏で新しい版を取りに行く
   if (url.origin === self.location.origin) {

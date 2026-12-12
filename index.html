@@ -270,6 +270,24 @@ textarea.short{min-height:100px}
 .err{color:var(--red);font-size:var(--fs-s)}
 
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(96px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--paper);padding:10px 16px;border-radius:8px;font-size:var(--fs-s);z-index:9;max-width:calc(100% - 32px)}
+
+/* listen（聞く） */
+.player{background:var(--card);border:1px solid var(--rule);border-radius:var(--r);padding:14px;margin-bottom:16px;position:sticky;top:0;z-index:3}
+.player .now{font-size:12px;color:var(--muted)}
+.player .ttl{font-family:var(--f-text);font-weight:700;font-size:var(--fs-m);line-height:1.5;margin:2px 0 10px;min-height:1.5em}
+.player .ctl{display:flex;gap:8px;align-items:center}
+.player .ctl button{flex:1;min-height:52px;border:1.5px solid var(--rule);background:var(--card);border-radius:var(--r);font-size:var(--fs-l)}
+.player .ctl button.pp{flex:1.4;background:var(--pen);border-color:var(--pen);color:var(--card);font-weight:700}
+.player .bar{height:4px;background:var(--rule);border-radius:2px;margin-top:10px;overflow:hidden}
+.player .bar i{display:block;height:100%;background:var(--pen);width:0}
+.player .sub{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:6px;font-variant-numeric:tabular-nums}
+.aurow{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--rule);padding:12px 14px;min-height:52px}
+.aurow .t{flex:1}
+.aurow .s{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.aurow.on{background:var(--pen-soft);color:var(--pen);font-weight:700}
+.auall{display:flex;gap:8px;margin-bottom:12px}
+.auall button{flex:1}
+details.item>summary .auplay{border:1.5px solid var(--pen);color:var(--pen);background:var(--card);border-radius:999px;padding:4px 12px;font-size:13px;min-height:36px;white-space:nowrap}
 </style>
 </head>
 <body>
@@ -282,6 +300,7 @@ textarea.short{min-height:100px}
     <button data-action="tab" data-tab="home">出題</button>
     <button data-action="tab" data-tab="list">一覧</button>
     <button data-action="tab" data-tab="tests">ミニテスト</button>
+    <button data-action="tab" data-tab="listen">聞く</button>
     <button data-action="tab" data-tab="settings">設定</button>
   </nav>
   <main id="main"></main>
@@ -705,6 +724,7 @@ function render(){
   else if (S.tab === 'list') renderList();
   else if (S.tab === 'tests') renderTests();
   else if (S.tab === 'settings') renderSettings();
+  else if (S.tab === 'listen') renderListen();
   else if (S.tab === 'exam') renderExam();
   else renderSession();
   if (!inSession) $('#dock').hidden = true;
@@ -1290,6 +1310,119 @@ document.addEventListener('toggle', e => {
 }, true);
 window.addEventListener('online', () => sync(false));
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync(false); });
+
+
+/* ---------- 聞く（理論の朗読） ---------- */
+/* 音声は audio/ フォルダ（index.json と論点ごとのMP3）。一度聞いたものは端末に保存してオフラインでも聞ける */
+const AU = {idx: null, err: '', q: [], pos: 0, theme: '', el: new Audio(), url: '', loading: false, saving: false, saved: 0};
+AU.el.preload = 'auto';
+const AU_CACHE = 'zr-audio';
+const auSec = n => { n = Math.round(n); return Math.floor(n / 60) + ':' + String(n % 60).padStart(2, '0'); };
+async function auIndex(){
+  if (AU.idx || AU.loading) return;
+  AU.loading = true;
+  try{
+    let res;
+    try{ res = await fetch('audio/index.json', {cache: 'no-store'}); if (!res.ok) throw 0;
+      if ('caches' in window) (await caches.open(AU_CACHE)).put('audio/index.json', res.clone()); }
+    catch(e){ res = 'caches' in window ? await (await caches.open(AU_CACHE)).match('audio/index.json') : null; }
+    if (!res) throw new Error('音声の一覧を読めませんでした。電波の良い所で開き直してください');
+    AU.idx = await res.json(); AU.err = '';
+    auCount();
+  }catch(e){ AU.err = e.message || '音声の一覧を読めませんでした'; }
+  AU.loading = false;
+  if (S.tab === 'listen') renderListen();
+}
+const auFiles = () => AU.idx ? AU.idx.themes.flatMap(t => [t.intro, ...t.items.map(i => i.file)]) : [];
+async function auCount(){
+  if (!('caches' in window) || !AU.idx) return;
+  const c = await caches.open(AU_CACHE), keys = new Set((await c.keys()).map(r => new URL(r.url).pathname.split('/').pop()));
+  const files = auFiles(), want = new Set(files);
+  for (const r of await c.keys()){ const f = new URL(r.url).pathname.split('/').pop(); if (f.endsWith('.mp3') && !want.has(f)) c.delete(r); }
+  AU.saved = files.filter(f => keys.has(f)).length;
+  if (S.tab === 'listen') auPaint();
+}
+async function auBlob(file){
+  const url = 'audio/' + file;
+  if ('caches' in window){
+    const c = await caches.open(AU_CACHE); let hit = await c.match(url);
+    if (!hit){ const res = await fetch(url); if (!res.ok) throw new Error('音声を読めませんでした'); await c.put(url, res.clone()); hit = res; AU.saved++; }
+    return hit.blob();
+  }
+  const res = await fetch(url); if (!res.ok) throw new Error('音声を読めませんでした'); return res.blob();
+}
+/* q: [{file, h, theme}] を順に流す */
+function auStart(q, theme){ AU.q = q; AU.pos = 0; AU.theme = theme; auLoad(true); }
+async function auLoad(play){
+  const it = AU.q[AU.pos]; if (!it) return;
+  try{
+    const b = await auBlob(it.file);
+    if (AU.url) URL.revokeObjectURL(AU.url);
+    AU.url = URL.createObjectURL(b); AU.el.src = AU.url;
+    if (play) await AU.el.play().catch(() => {});
+  }catch(e){ toast(e.message || '再生できませんでした'); }
+  auMeta(); auPaint();
+  const nx = AU.q[AU.pos + 1]; if (nx) auBlob(nx.file).catch(() => {});   // 次の論点を先に取っておく
+}
+function auMeta(){
+  const it = AU.q[AU.pos]; if (!it || !('mediaSession' in navigator)) return;
+  try{ navigator.mediaSession.metadata = new MediaMetadata({title: it.h, artist: it.theme, album: '財表 理論の朗読',
+    artwork: [{src: 'icon-512.png', sizes: '512x512', type: 'image/png'}]}); }catch(e){}
+}
+function auStep(d){ const n = AU.pos + d; if (n < 0 || n >= AU.q.length) return; AU.pos = n; auLoad(true); }
+AU.el.addEventListener('ended', () => { if (AU.pos < AU.q.length - 1){ AU.pos++; auLoad(true); } else auPaint(); });
+['play', 'pause', 'timeupdate'].forEach(ev => AU.el.addEventListener(ev, () => { if (S.tab === 'listen') auPaint(); }));
+if ('mediaSession' in navigator){
+  const ms = navigator.mediaSession, set = (a, f) => { try{ ms.setActionHandler(a, f); }catch(e){} };
+  set('play', () => AU.el.play()); set('pause', () => AU.el.pause());
+  set('nexttrack', () => auStep(1)); set('previoustrack', () => auStep(-1));
+  set('seekbackward', null); set('seekforward', null);
+}
+async function auSaveAll(){
+  if (AU.saving || !AU.idx) return;
+  AU.saving = true; auPaint();
+  try{ for (const f of auFiles()) await auBlob(f).catch(() => {}); await auCount(); toast('全部の音声を端末に保存しました'); }
+  finally{ AU.saving = false; auPaint(); }
+}
+function auPaint(){
+  const it = AU.q[AU.pos], el = AU.el, p = $('#auPlayer'); if (!p) return;
+  p.querySelector('.now').textContent = it ? it.theme + '　' + (AU.pos + 1) + '/' + AU.q.length : '下のテーマか論点を選んでください';
+  p.querySelector('.ttl').textContent = it ? it.h : '';
+  p.querySelector('.pp').textContent = el.paused ? '▶ 再生' : '⏸ 停止';
+  p.querySelector('.pp').disabled = !it;
+  p.querySelector('.bar i').style.width = el.duration ? (el.currentTime / el.duration * 100) + '%' : '0';
+  p.querySelector('.sub').innerHTML = `<span>${el.duration ? auSec(el.currentTime) + ' / ' + auSec(el.duration) : ''}</span><span>保存済み ${AU.saved}/${auFiles().length}</span>`;
+  document.querySelectorAll('.aurow').forEach(r => r.classList.toggle('on', !!it && r.dataset.file === it.file));
+  const sv = $('#auSave'); if (sv){ sv.disabled = AU.saving; sv.textContent = AU.saving ? '保存中…' : 'オフライン用に全部保存'; }
+}
+function renderListen(){
+  if (!AU.idx){ $('#main').innerHTML = AU.err ? `<div class="empty">${esc(AU.err)}</div>` : '<div class="empty">音声の一覧を読んでいます…</div>'; auIndex(); return; }
+  const T = AU.idx.themes, dur = t => t.introSec + t.items.reduce((a, i) => a + i.sec, 0);
+  $('#main').innerHTML = `
+    <div class="player" id="auPlayer"><div class="now"></div><div class="ttl"></div>
+      <div class="ctl"><button data-action="au-prev" aria-label="前の論点">⏮</button><button class="pp" data-action="au-pp"></button><button data-action="au-next" aria-label="次の論点">⏭</button></div>
+      <div class="bar"><i></i></div><div class="sub"></div></div>
+    <div class="auall"><button class="ghost" data-action="au-all">全テーマを通しで聞く</button><button class="ghost" id="auSave" data-action="au-save"></button></div>
+    ${T.map(t => { const g = 'au-' + t.no; return `<details class="item" data-g="${g}" ${S.openItems.has(g) ? 'open' : ''}>
+      <summary><h4>${esc(t.no.replace(/^0/, ''))} ${esc(t.name)}</h4><span class="cnt">${t.items.length}論点・${auSec(dur(t))}</span><button class="auplay" data-action="au-theme" data-no="${esc(t.no)}">▶ 通し</button></summary>
+      ${t.items.map((i, k) => `<button class="aurow" data-action="au-one" data-no="${esc(t.no)}" data-k="${k}" data-file="${esc(i.file)}"><span class="t">${esc(i.h)}</span><span class="s">${auSec(i.sec)}</span></button>`).join('')}
+    </details>`; }).join('')}
+    <p class="hint">論点をタップするとその論点だけ、「▶ 通し」でテーマを最初から流します。画面を消しても流れ続けるかは端末によります。止まる場合は、MP3ファイルを「ファイル」アプリで再生してください。</p>`;
+  auPaint();
+}
+const auTheme = no => AU.idx.themes.find(t => t.no === no);
+const auQ = t => [{file: t.intro, h: t.name, theme: t.name}, ...t.items.map(i => ({file: i.file, h: i.h, theme: t.name}))];
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-action^="au-"]'); if (!el) return;
+  const a = el.dataset.action;
+  if (a === 'au-theme'){ e.preventDefault(); const t = auTheme(el.dataset.no); auStart(auQ(t), t.name); }
+  else if (a === 'au-all'){ auStart(AU.idx.themes.flatMap(auQ), '全テーマ'); }
+  else if (a === 'au-one'){ const t = auTheme(el.dataset.no), i = t.items[+el.dataset.k]; auStart([{file: i.file, h: i.h, theme: t.name}], t.name); }
+  else if (a === 'au-pp'){ AU.el.paused ? AU.el.play().catch(() => {}) : AU.el.pause(); }
+  else if (a === 'au-prev'){ auStep(-1); }
+  else if (a === 'au-next'){ auStep(1); }
+  else if (a === 'au-save'){ auSaveAll(); }
+});
 
 /* ---------- start ---------- */
 S.parts = S.parts.map(p => Object.assign({}, p, {keywords: (p.keywords || []).map(k => typeof k === 'string' ? {text: k, points: 0} : k)}));
