@@ -327,7 +327,7 @@ const ls = {
   get(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } },
   set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
 };
-const DEF = {types:['fill','essay'], ranks:['S','A','B'], status:'all', lecture:'', item:'', minitest:'', size:10, mode:'tap', review:'', scope:'all', line:'text', gap:3, timer:0, ask:'usual', range:'full'};
+const DEF = {types:['fill','essay'], ranks:['S','A','B'], status:'all', lecture:'', item:'', minitest:'', size:10, mode:'tap', review:'', theme:'', scope:'all', line:'text', gap:3, timer:0, ask:'usual', range:'full'};
 /* 論述の合格ライン（周回ごとに変える） */
 const LINES = {bones:'骨子', text:'文章', exact:'一字一句'};
 const LINE_RANK = {bones:1, text:2, exact:3};
@@ -389,10 +389,15 @@ function isFinish(q){
   return [q.rank === 'S', isKey(q), inTest(q) || (p.ngCount || 0) >= 2].filter(Boolean).length >= 2;
 }
 const lecSort = l => { const q = S.qs.find(x => x.lecture === l); return q ? (q.lectureSort ?? 0) : 0; };
+/* テーマ：項目番号の「-」より前（例：8-2 → テーマ8） */
+const THEME_NAMES = {'1':'財務諸表論の全体構造Ⅰ','2':'会計公準・会計原則','3':'損益会計','4':'資産会計','5':'負債会計','7':'財務諸表論の全体構造Ⅱ','8':'概念フレームワーク','9':'金融基準','11':'減損基準','12':'棚卸基準','13':'研究開発基準','14':'退職給付基準','15':'資産除去債務基準','16':'税効果基準','20':'純資産表示基準','21':'ストック・オプション基準','22':'包括利益表示基準'};
+const themeOf = q => String(q.item || '').normalize('NFKC').split('-')[0].trim().replace(/^0+(?=\d)/, '');
+const themeLabel = t => 'テーマ' + t + (THEME_NAMES[t] ? ' ' + THEME_NAMES[t] : '');
 function matches(q, f, ignoreStatus){
   if (!f.types.includes(q.type)) return false;
   if (q.rank && !f.ranks.includes(q.rank)) return false;
   if (f.lecture && q.lecture !== f.lecture) return false;
+  if (f.theme && themeOf(q) !== f.theme) return false;
   if (f.item && q.item !== f.item) return false;
   if (f.minitest){
     const m = S.minitests.find(x => x.id === f.minitest);
@@ -805,7 +810,8 @@ function renderHome(){
   const n = f.size === 0 ? pool.length : Math.min(f.size, pool.length);
   const lectures = [...new Set(S.qs.map(q => q.lecture))].sort((a, b) => lecSort(a) - lecSort(b));
   const items = []; const seen = new Set();
-  S.qs.filter(q => !f.lecture || q.lecture === f.lecture).forEach(q => { if (!seen.has(q.item)){ seen.add(q.item); items.push(q); } });
+  const themes = [...new Set(S.qs.map(themeOf).filter(Boolean))].sort((a, b) => Number(a) - Number(b) || a.localeCompare(b));
+  S.qs.filter(q => (!f.lecture || q.lecture === f.lecture) && (!f.theme || themeOf(q) === f.theme)).forEach(q => { if (!seen.has(q.item)){ seen.add(q.item); items.push(q); } });
   const tests = S.minitests.filter(m => !isReview(m)).sort((a, b) => b.date.localeCompare(a.date));
   const reviews = S.minitests.filter(isReview);
   $('#main').innerHTML = `
@@ -815,6 +821,8 @@ function renderHome(){
       <div class="stat ng"><b>${c.ng}</b><span>まだ</span></div>
       <div class="stat"><b>${c.new}</b><span>未学習</span></div>
     </div>
+    <div class="field"><label for="f-theme">テーマ</label>
+      <select id="f-theme" data-action="sel" data-key="theme"><option value="">すべて</option>${themes.map(t => `<option value="${esc(t)}" ${t === f.theme ? 'selected' : ''}>${esc(themeLabel(t))}</option>`).join('')}</select></div>
     <div class="field"><label for="f-lecture">講義回</label>
       <select id="f-lecture" data-action="sel" data-key="lecture"><option value="">すべて</option>${lectures.map(l => `<option ${l === f.lecture ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
     <div class="field"><label for="f-item">項目</label>
@@ -1339,7 +1347,7 @@ document.addEventListener('change', e => {
   const el = e.target;
   if (el.dataset.action === 'sel'){
     S.f[el.dataset.key] = el.value;
-    if (el.dataset.key === 'lecture') S.f.item = '';
+    if (el.dataset.key === 'lecture' || el.dataset.key === 'theme') S.f.item = '';
     saveF(); render();
   } else if (el.dataset.action === 'kw'){
     const i = Number(el.dataset.i);
