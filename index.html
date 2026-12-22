@@ -855,7 +855,7 @@ function renderHome(){
     <div class="field"><span class="lab">穴埋めの解き方</span><div class="chips">
       ${modeChips()}</div></div>
     <div class="field"><span class="lab">出題数</span><div class="chips">
-      ${[[10,'10問'],[20,'20問'],[0,'全部']].map(([v, l]) => chip('size', v, l, f.size === v)).join('')}</div></div>
+      ${[[5,'5問'],[10,'10問'],[20,'20問'],[0,'全部']].map(([v, l]) => chip('size', v, l, f.size === v)).join('')}</div></div>
     <button class="primary" data-action="start" ${n ? '' : 'disabled'}>${n ? n + '問を始める' : '条件に合う問題がありません'}</button>
     <p class="hint">「まだ」を付けた問題ほど出やすくなります。書き込み式は自動で採点し、1字でも違えば「まだ」になります。<br>
     仕上げ対象＝「Sランク」「重点（振り返り問題）」「テストで出た・×が2回以上」のうち2つ以上に当てはまる問題。<br>
