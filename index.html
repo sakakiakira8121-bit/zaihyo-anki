@@ -349,7 +349,8 @@ const S = {
   chunkStat: ls.get('zr-chunks', {}),   // 論述のかたまりごとの○×の累計（この端末だけ）   // 論述で前回抜けた採点キーワード（この端末だけ）
   wrong: ls.get('zr-wrong', {}),     // 書き込み式で前回まちがえた答え（この端末だけ）
   lines: ls.get('zr-lines', {}),
-  firstStat: ls.get('zr-first', {}),  // 結論の一文目だけの練習の○×（ふだんの覚えた／まだとは別。この端末だけ）     // 論述で○にできた一番上の合格ライン（この端末だけ）
+  firstStat: ls.get('zr-first', {}),
+  partStat: ls.get('zr-parts-stat', {}),  // 要素ごとに解いたときの要素別の○×（この端末だけ）  // 結論の一文目だけの練習の○×（ふだんの覚えた／まだとは別。この端末だけ）     // 論述で○にできた一番上の合格ライン（この端末だけ）
   qs: [],                            // 問題＋自動で作るキーワード穴埋め
   conf: ls.get('zr-conf', {url:'', token:''}),
   lastSync: ls.get('zr-lastSync', ''),
@@ -617,7 +618,21 @@ function essayView(q, s){
   const roles = (v && v.head) || first ? chunksOf(raw).map(roleOf) : q.roles;
   return {prompt: v ? v.prompt : q.prompt, head: v ? v.head : '', swapped: !!v, first, answer, keywords, chunks, roles};
 }
-const draftKey1 = q => 'zr-draft-' + q.id + (S.f.range === 'first' ? '#1' : '');
+/* 論述を要素に分ける：⑴⑵の見出しごと、さらに「。」で文ごと */
+function elementsOf(answer){
+  const out = []; let head = '';
+  String(answer).split(/\r?\n/).map(x => x.trim()).filter(Boolean).forEach(line => {
+    if (/^[⑴-⒇]/.test(line) && !line.includes('。') && Array.from(line).length <= 30){ head = line; return; }
+    const sents = line.match(/[^。]+。?/g) || [line];
+    sents.map(x => x.trim()).filter(Boolean).forEach(t => out.push({head, text: t}));
+  });
+  const cnt = {}; out.forEach(e => cnt[e.head] = (cnt[e.head] || 0) + 1);
+  const no = {}; out.forEach((e, i) => { no[e.head] = (no[e.head] || 0) + 1;
+    e.label = e.head ? e.head + (cnt[e.head] > 1 ? `（${no[e.head]}文目）` : '') : `${i + 1}文目`;
+    const m = e.text.match(/^[^、。]{1,6}、/); e.cue = m ? m[0] : Array.from(e.text).slice(0, 4).join('') + '…'; });
+  return out;
+}
+const draftKey1 = q => 'zr-draft-' + q.id + (S.f.range === 'first' ? '#1' : '') + (S.session && S.session.els ? '#p' + S.session.pi : '');
 /* 論述の答え合わせ（かたまり・キーワード）は、いま出している形で見る */
 const asView = (q, ev) => Object.assign({}, q, {answer: ev.answer, keywords: ev.keywords, chunks: ev.chunks, roles: ev.roles});
 
@@ -851,8 +866,9 @@ function renderHome(){
       ${[['usual','いつもの問い'],['swap','入れ替える']].map(([v, l]) => chip('ask', v, l, f.ask === v)).join('')}</div>
       ${f.ask === 'swap' ? `<span class="hint" style="margin-top:0">問われ方が登録されている論述（${S.qs.filter(q => q.type === 'essay' && q.variants && q.variants.length).length}問）は、毎回ランダムに聞き方を変えて出します。</span>` : ''}</div>
     <div class="field"><span class="lab">論述の範囲</span><div class="chips">
-      ${[['full','全文'],['first','結論の一文目だけ']].map(([v, l]) => chip('range', v, l, f.range === v)).join('')}</div>
-      ${f.range === 'first' ? '<span class="hint" style="margin-top:0">一文目だけの結果は別に数え、ふだんの「覚えた／まだ」は変えません。</span>' : ''}</div>
+      ${[['full','全文'],['parts','要素ごと'],['first','結論の一文目だけ']].map(([v, l]) => chip('range', v, l, f.range === v)).join('')}</div>
+      ${f.range === 'first' ? '<span class="hint" style="margin-top:0">一文目だけの結果は別に数え、ふだんの「覚えた／まだ」は変えません。</span>' : ''}
+      ${f.range === 'parts' ? '<span class="hint" style="margin-top:0">⑴⑵の見出しと文ごとに分けて、1つずつ書いて答え合わせします。1文だけの論述はふだんどおり出します。</span>' : ''}</div>
     <div class="field"><span class="lab">論述の制限時間</span><div class="chips">
       ${[[0,'なし'],[3,'3分'],[5,'5分']].map(([v, l]) => chip('timer', v, l, f.timer === v)).join('')}</div></div>
     <div class="field"><span class="lab">穴埋めの解き方</span><div class="chips">
@@ -895,7 +911,7 @@ function renderList(){
         ${qs.map(q => `<button class="row" data-action="one" data-id="${esc(q.id)}">
           <i class="dot ${stOf(q.id)}" aria-label="${({ok:'覚えた',ng:'まだ',new:'未学習'})[stOf(q.id)]}"></i>
           <span class="t">${esc(q.section ? q.section + '｜' : '')}${esc(q.topic)}${(() => { const p = S.progress[q.id]; return p && p.seen ? `<span class="tally">○${Math.max(p.seen - (p.ngCount || 0), 0)}　×${p.ngCount || 0}</span>` : ''; })()}</span>
-          ${S.lines[q.id] ? `<span class="tag" title="○にできた合格ライン">${LINES[S.lines[q.id]]}○</span>` : ''}${S.firstStat[q.id] ? `<span class="tag" title="結論の一文目だけの練習で○にした回数">一文目○${S.firstStat[q.id][0]}</span>` : ''}${q.type === 'essay' && q.variants && q.variants.length ? `<span class="tag" title="登録されている問われ方の数">問われ方${q.variants.length}</span>` : ''}${isKey(q) ? '<span class="tag key">重点</span>' : ''}<span class="tag ${q.type === 'essay' ? 'essay' : ''}">${TYPE[q.type]}</span>
+          ${S.lines[q.id] ? `<span class="tag" title="○にできた合格ライン">${LINES[S.lines[q.id]]}○</span>` : ''}${S.partStat[q.id] ? (() => { const v = Object.values(S.partStat[q.id]); return `<span class="tag" title="要素ごとに解いたとき、前回書けた要素の数">要素${v.filter(x => x[2]).length}/${v.length}</span>`; })() : ''}${S.firstStat[q.id] ? `<span class="tag" title="結論の一文目だけの練習で○にした回数">一文目○${S.firstStat[q.id][0]}</span>` : ''}${q.type === 'essay' && q.variants && q.variants.length ? `<span class="tag" title="登録されている問われ方の数">問われ方${q.variants.length}</span>` : ''}${isKey(q) ? '<span class="tag key">重点</span>' : ''}<span class="tag ${q.type === 'essay' ? 'essay' : ''}">${TYPE[q.type]}</span>
           ${q.rank ? `<span class="rank ${q.rank}">${q.rank}</span>` : ''}
         </button>`).join('')}</details>`; }).join('')}
     </section>`).join('')}`;
@@ -1039,6 +1055,31 @@ function compareHTML(draft, answer, strict){
     <div class="wdiff">模範解答の語句のうち答案にあるもの <b>${model.hit} / ${model.total}</b><br>
     赤の波線＝答案にない語句　点線＝模範解答にない語句（言い換え）<br>漢字・カタカナの語句だけを照合し、ひらがな（てにをは）は見ていません。</div></div>`;
 }
+/* 要素ごとに出す論述 */
+function partsBody(q, s, ev, draft, key){
+  const st = S.partStat[q.id] || {}, n = s.els.length, done = s.pi >= n;
+  const strict = S.f.line === 'exact' || (key && S.f.line !== 'bones');
+  const rowsHTML = s.els.map((e, i) => { const p = st[e.text]; const cur = i === s.pi && !done;
+    const mark = i < s.pi ? (s.pok[i] ? '<b style="color:var(--green)">○</b>' : '<b style="color:var(--red)">×</b>') : cur ? '▶' : '・';
+    return `<div class="tr" style="display:flex;gap:8px;align-items:baseline;padding:4px 0;${cur ? 'font-weight:700' : ''}"><span style="width:1.2em">${mark}</span><span style="flex:1">${esc(e.label)}${i < s.pi || done ? `<br><span style="font-size:13px;font-weight:400">${esc(e.text)}</span>` : ''}</span>${p ? `<span class="tally">${p[0]}/${p[1]}</span>` : ''}</div>`; }).join('');
+  if (done){
+    const ok = s.pok.filter(Boolean).length;
+    return `<div class="sheet"><div class="prompt">${esc(ev.prompt)}</div>
+      <div class="judge ${ok === n ? 'ok' : 'ng'}" style="white-space:normal"><b>${ok} / ${n}</b><span>要素が書けました</span></div>
+      <div style="margin-top:8px">${rowsHTML}</div>
+      <p class="hint">右の数字は、これまでに書けた回数／解いた回数です。最後にこの論点全体を「覚えた／まだ」で記録します。</p></div>`;
+  }
+  const e = s.els[s.pi];
+  const kws = (ev.keywords || []).filter(k => kwInDraft(k.text, e.text));
+  return `<div class="sheet"><div class="prompt">${esc(ev.prompt)}</div>
+    <div style="margin:8px 0">${rowsHTML}</div>
+    <div class="skel"><b>要素 ${s.pi + 1} / ${n}</b>　${esc(e.label)}${s.showCue || s.revealed ? `<br><span style="font-size:13px">書き出し：${esc(e.cue)}</span>` : ''}</div>
+    ${!s.revealed && !s.showCue ? `<button class="skbtn" data-action="pcue">書き出しを見る</button>` : ''}
+    ${s.revealed ? `${compareHTML(draft, e.text, strict)}
+      ${kws.length ? `<p class="hint">この要素の採点キーワード：${kws.map(k => `${kwInDraft(k.text, draft) ? '✓' : '✗'} ${esc(k.text)}`).join('　')}</p>` : ''}` : `
+      <div class="write"><label for="essay">この要素を書く</label><textarea id="essay" data-key="${esc(draftKey1(q))}" placeholder="${esc(e.label)}の部分だけ">${esc(draft)}</textarea></div>`}
+  </div>`;
+}
 function renderSession(){
   const s = S.session;
   if (s.i >= s.cards.length) return renderSummary();
@@ -1062,7 +1103,9 @@ function renderSession(){
   } else {
     if (s.v === undefined) s.v = S.f.ask === 'swap' && q.variants && q.variants.length ? Math.floor(Math.random() * q.variants.length) : -1;
     const ev = essayView(q, s), qv = asView(q, ev);
+    if (S.f.range === 'parts' && !s.els){ const els = elementsOf(ev.answer); if (els.length > 1){ s.els = els; s.pi = 0; s.pok = []; } }
     const draft = ls.get(draftKey1(q), '');
+    if (s.els) body = partsBody(q, s, ev, draft, key); else {
     const rows = kwRows(ev.keywords, 0);
     const pts = maxPts(rows), got = sumPts(rows, s.checked);
     const nCheck = rows.filter(k => !k.note).length, nHit = rows.filter(k => !k.note && s.checked.has(k.i)).length;
@@ -1086,20 +1129,26 @@ function renderSession(){
         <div class="write"><label for="essay">${ev.first ? '結論の一文目を書く' : `答案を書く（合格ライン：${LINES[line]}）`}</label><textarea id="essay" data-key="${esc(draftKey1(q))}" placeholder="${ev.first ? '結論の一文目だけ' : line === 'bones' ? '骨子とキーワードを箇条書きで（例：・定義　・理由　・結論）' : 'ここに書く（書かずに答え合わせしてもかまいません）'}">${esc(draft)}</textarea></div>
         ${S.f.timer ? `<p class="hint">制限時間 ${S.f.timer}分。思い出せなければ、時間になったら答え合わせへ進みましょう。</p>` : ''}`}
     </div>`;
-  }
+  } }
   const timed = q.type === 'essay' && S.f.timer && !s.revealed;
   if (timed && !s.t0) s.t0 = Date.now();
   $('#main').innerHTML = `
     <div class="ptop"><span class="count">${s.i + 1} / ${total}${timed ? `　<span id="timer"></span>` : ''}</span>${q.type === 'fill' && !key && !s.judged && !s.revealed && !s.open.size && !Object.keys(s.parts || {}).length ? `<button class="modesw" data-action="modesw">${write ? 'タップ式にする' : '書き込み式にする'}</button>` : ''}<button class="ghost" data-action="quit">終了</button></div>
     <div class="bar"><i style="width:${s.i / total * 100}%"></i></div>
-    <div class="meta">${key ? '<span class="tag key">重点</span>' : ''}<span class="tag ${q.type === 'essay' ? 'essay' : ''}">${TYPE[q.type]}</span>${q.type === 'essay' && s.v >= 0 ? '<span class="tag">書き換え</span>' : ''}${q.type === 'essay' && S.f.range === 'first' ? '<span class="tag">一文目</span>' : ''}${q.rank ? `<span class="rank ${q.rank}">${q.rank}</span>` : ''}<span>${esc(q.lecture)}</span><span>${esc(q.item)} ${esc(q.itemName)}</span></div>
+    <div class="meta">${key ? '<span class="tag key">重点</span>' : ''}${s.els ? '<span class="tag">要素ごと</span>' : ''}<span class="tag ${q.type === 'essay' ? 'essay' : ''}">${TYPE[q.type]}</span>${q.type === 'essay' && s.v >= 0 ? '<span class="tag">書き換え</span>' : ''}${q.type === 'essay' && S.f.range === 'first' ? '<span class="tag">一文目</span>' : ''}${q.rank ? `<span class="rank ${q.rank}">${q.rank}</span>` : ''}<span>${esc(q.lecture)}</span><span>${esc(q.item)} ${esc(q.itemName)}</span></div>
     <h2 class="topic">${esc(q.section ? q.section + '｜' : '')}${esc(q.topic)}</h2>
     ${body}`;
   const allOpen = q.type === 'fill' && s.open.size >= blanksOf(q.text);
   const showRate = s.revealed || allOpen;
   const revealLabel = q.type === 'fill' ? '全部の答えを表示' : q.type === 'qa' ? '答えを見る' : '答え合わせ';
   const allOk = s.judged && s.judged.every(Boolean);
-  $('#dockIn').innerHTML = write
+  $('#dockIn').innerHTML = s.els
+    ? (s.pi >= s.els.length
+      ? `<button class="b-ng" data-action="rate" data-ok="0">まだ</button><button class="b-ok" data-action="rate" data-ok="1">覚えた</button>`
+      : s.revealed
+      ? `<button class="b-ng" data-action="pnext" data-ok="0">まだ</button><button class="b-ok" data-action="pnext" data-ok="1">書けた</button>`
+      : `<button class="b-reveal" data-action="preveal">この要素の答え合わせ</button>`)
+    : write
     ? (s.judged
       ? `<button class="b-ng" data-action="rate" data-ok="0">まだ</button><button class="b-ok" data-action="rate" data-ok="1">覚えた</button>`
       : `<button class="b-reveal" data-action="judge">採点する</button>`)
@@ -1286,6 +1335,22 @@ document.addEventListener('click', e => {
     document.querySelectorAll('.bin').forEach(x => s.inputs[x.dataset.bi] = x.value);
     s.selfOk = new Set(); judgeFill(s.cards[s.i]); renderSession();
   }
+  else if (a === 'pcue'){
+    const d = document.getElementById('essay'); if (d) ls.set(d.dataset.key, d.value);
+    s.showCue = true; const y = window.scrollY; renderSession(); window.scrollTo(0, y);
+  }
+  else if (a === 'preveal'){
+    const d = document.getElementById('essay'); if (d) ls.set(d.dataset.key, d.value);
+    s.revealed = true; renderSession();
+  }
+  else if (a === 'pnext'){
+    const q = s.cards[s.i], e = s.els[s.pi], ok = el.dataset.ok === '1';
+    try{ localStorage.removeItem(draftKey1(q)); }catch(err){}
+    const st = S.partStat[q.id] || (S.partStat[q.id] = {}); const p = st[e.text] || [0, 0, 0];
+    st[e.text] = [p[0] + (ok ? 1 : 0), p[1] + 1, ok ? 1 : 0]; ls.set('zr-parts-stat', S.partStat);
+    s.pok.push(ok); s.pi++; s.revealed = false; s.showCue = false;
+    renderSession(); window.scrollTo(0, 0);
+  }
   else if (a === 'skel'){
     const d = document.getElementById('essay'); if (d) ls.set(d.dataset.key, d.value);
     s.showSk = true; const y = window.scrollY; renderSession(); window.scrollTo(0, y);
@@ -1318,6 +1383,11 @@ document.addEventListener('click', e => {
       try{ localStorage.removeItem(draftKey1(q)); }catch(e){}
       s.results.push({q, ok, cks: null});
       s.i++; s.revealed = false; s.open = new Set(); s.parts = {}; s.checked = new Set(); s.inputs = {}; s.judged = null; s.selfOk = new Set(); s.cks = null; s.showSk = false; s.auto = 0; s.t0 = 0; s.timeUp = false; s.v = undefined;
+      renderSession(); window.scrollTo(0, 0); return;
+    }
+    if (s.els){
+      s.results.push({q, ok, cks: null}); record(q, ok);
+      s.i++; s.revealed = false; s.els = null; s.pi = 0; s.pok = []; s.showCue = false; s.t0 = 0; s.timeUp = false; s.v = undefined;
       renderSession(); window.scrollTo(0, 0); return;
     }
     const qv = q.type === 'essay' ? asView(q, essayView(q, s)) : q;
