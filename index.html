@@ -957,9 +957,11 @@ function renderSettings(){
 }
 
 /* ---------- session ---------- */
-function startSession(cards){
+function startSession(cards, chain){
   if (!cards.length) return;
-  S.session = {cards, i:0, revealed:false, open:new Set(), checked:new Set(), results:[], inputs:{}, judged:null, auto:0};
+  /* chain：同じ絞り込みの続き。pool＝条件に合う問題、served＝もう出した問題 */
+  if (chain) cards.forEach(q => chain.served.add(q.id));
+  S.session = {chain: chain || null, cards, i:0, revealed:false, open:new Set(), checked:new Set(), results:[], inputs:{}, judged:null, auto:0};
   S.tab = 'session'; render(); window.scrollTo(0, 0);
 }
 function blanksOf(text){ return (String(text).match(/「[^」]*」/g) || []).length; }
@@ -1150,7 +1152,9 @@ function renderSummary(){
         <p class="hint" style="margin-top:8px">数字は、かたまりの番号と、これまでに書けた回数／解いた回数です。色は今回の○×です。</p>
         ${roleSumHTML(es)}</div>`; })()}
     <div class="stack">
-      ${ng ? `<button class="primary" data-action="retry">「まだ」の${ng}問をもう一度</button>` : ''}
+      ${(() => { const ch = s.chain; if (!ch) return ''; const left = ch.pool.filter(id => !ch.served.has(id) && S.qs.some(q => q.id === id)).length;
+        return left ? `<button class="primary" data-action="next">残りから次の${Math.min(ch.size, left)}問（あと${left}問）</button>` : `<p class="hint" style="text-align:center">この条件の${ch.pool.length}問をすべて出しました。</p>`; })()}
+      ${ng ? `<button class="${s.chain ? 'ghost' : 'primary'}" data-action="retry">「まだ」の${ng}問をもう一度</button>` : ''}
       <button class="ghost" data-action="home">${S.from === 'list' ? '一覧に戻る' : '出題画面に戻る'}</button>
     </div></div>`;
   $('#dock').hidden = true;
@@ -1241,7 +1245,8 @@ document.addEventListener('click', e => {
   else if (a === 'start'){
     S.from = 'home';
     const pool = S.qs.filter(q => matches(q, S.f));
-    startSession(pick(pool, S.f.size === 0 ? pool.length : S.f.size));
+    const size = S.f.size === 0 ? pool.length : S.f.size;
+    startSession(pick(pool, size), size < pool.length ? {pool: pool.map(q => q.id), served: new Set(), size} : null);
   }
   else if (a === 'one'){ const q = S.qs.find(x => x.id === el.dataset.id); if (q){ S.from = 'list'; S.listY = window.scrollY; startSession([q]); } }
   else if (a === 'ltype'){ S.listType = el.dataset.val; ls.set('zr-listtype', S.listType); render(); }
@@ -1340,6 +1345,11 @@ document.addEventListener('click', e => {
   }
   else if (a === 'examsave'){ saveExam(); }
   else if (a === 'examquit'){ S.exam = null; S.tab = 'tests'; render(); }
+  else if (a === 'next'){
+    const ch = s.chain; if (!ch) return;
+    const rest = ch.pool.filter(id => !ch.served.has(id)).map(id => S.qs.find(q => q.id === id)).filter(Boolean);
+    startSession(pick(rest, ch.size), ch);
+  }
   else if (a === 'retry'){ startSession(s.results.filter(r => !r.ok).map(r => r.src || r.q)); }
   else if (a === 'quit' || a === 'home'){
     clearTimeout(timerT); S.session = null; S.tab = S.from === 'list' ? 'list' : 'home'; render();
