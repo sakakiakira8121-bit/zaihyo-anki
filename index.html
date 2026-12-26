@@ -391,7 +391,8 @@ function isFinish(q){
 const lecSort = l => { const q = S.qs.find(x => x.lecture === l); return q ? (q.lectureSort ?? 0) : 0; };
 /* テーマ：項目番号の「-」より前（例：8-2 → テーマ8） */
 const THEME_NAMES = {'1':'財務諸表論の全体構造Ⅰ','2':'会計公準・会計原則','3':'損益会計','4':'資産会計','5':'負債会計','7':'財務諸表論の全体構造Ⅱ','8':'概念フレームワーク','9':'金融基準','11':'減損基準','12':'棚卸基準','13':'研究開発基準','14':'退職給付基準','15':'資産除去債務基準','16':'税効果基準','20':'純資産表示基準','21':'ストック・オプション基準','22':'包括利益表示基準'};
-const themeOf = q => String(q.item || '').normalize('NFKC').split('-')[0].trim().replace(/^0+(?=\d)/, '');
+/* 「8-2」のような項目番号だけをテーマにする（テストのキーワード穴埋めは項目に日付が入るので外す） */
+const themeOf = q => { const m = String(q.item || '').normalize('NFKC').trim().match(/^0*(\d+)-\d/); return m ? m[1] : ''; };
 const themeLabel = t => 'テーマ' + t + (THEME_NAMES[t] ? ' ' + THEME_NAMES[t] : '');
 function matches(q, f, ignoreStatus){
   if (!f.types.includes(q.type)) return false;
@@ -804,13 +805,15 @@ function chip(group, val, label, on){ return `<button class="chip" data-action="
 function renderHome(){
   const nr = notReady(); if (nr){ $('#main').innerHTML = nr; return; }
   const f = S.f;
+  /* 前の版で日付をテーマに選んでいたときなど、今はないテーマは外す */
+  if (f.theme && !S.qs.some(q => themeOf(q) === f.theme)){ f.theme = ''; f.item = ''; saveF(); }
   const base = S.qs.filter(q => matches(q, f, true));
   const c = {all: base.length, ok:0, ng:0, new:0, due:0}; base.forEach(q => { c[stOf(q.id)]++; if (isDue(q.id, f.gap)) c.due++; });
   const pool = S.qs.filter(q => matches(q, f));
   const n = f.size === 0 ? pool.length : Math.min(f.size, pool.length);
   const lectures = [...new Set(S.qs.map(q => q.lecture))].sort((a, b) => lecSort(a) - lecSort(b));
   const items = []; const seen = new Set();
-  const themes = [...new Set(S.qs.map(themeOf).filter(Boolean))].sort((a, b) => Number(a) - Number(b) || a.localeCompare(b));
+  const themes = [...new Set(S.qs.map(themeOf).filter(Boolean))].sort((a, b) => Number(a) - Number(b));
   S.qs.filter(q => (!f.lecture || q.lecture === f.lecture) && (!f.theme || themeOf(q) === f.theme)).forEach(q => { if (!seen.has(q.item)){ seen.add(q.item); items.push(q); } });
   const tests = S.minitests.filter(m => !isReview(m)).sort((a, b) => b.date.localeCompare(a.date));
   const reviews = S.minitests.filter(isReview);
